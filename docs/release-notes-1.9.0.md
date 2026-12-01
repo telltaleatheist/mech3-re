@@ -24,6 +24,8 @@ A portable copy on Windows, and the Medium and Small Lasers' firing sounds.
   data named the sounds with two words swapped, so they fired with only the
   beam's hum. They now play the firing sounds recorded for them, which ship
   with the game. Always on.
+- **Updates of zip and portable copies on Windows wait out a file the
+  antivirus holds for a moment,** instead of giving up.
 
 ## For modders
 
