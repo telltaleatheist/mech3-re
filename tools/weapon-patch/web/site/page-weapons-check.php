@@ -2,8 +2,8 @@
 /**
  * Template Name: Weapons Check
  *
- * The MechWarrior 3 weapons.json, world (gamez) and mech checks: the tools are assets/js/weapon-check.js,
- * assets/js/gamez-check.js, assets/js/gamez-zbd.js (with mech3ax-gamez.wasm and mech3ax-LICENSE.txt beside gamez-edit.js), assets/js/gamez-edit.js and assets/js/mech-check.js with assets/css/weapon-check.css, enqueued for this template only (functions.php). It reads the files in the browser; nothing is uploaded or kept.
+ * The MechWarrior 3 weapons.json, world (gamez) and mech checks, and the turret table: the tools are assets/js/weapon-check.js,
+ * assets/js/gamez-check.js, assets/js/gamez-zbd.js (with mech3ax-gamez.wasm and mech3ax-LICENSE.txt beside gamez-edit.js), assets/js/gamez-edit.js, assets/js/mech-check.js, assets/js/reader-zbd.js and assets/js/turret-edit.js with assets/css/weapon-check.css, enqueued for this template only (functions.php). It reads the files in the browser; nothing is uploaded or kept.
  * Source: mech3-re, tools/weapon-patch/web/.
  */
 get_header();
@@ -67,6 +67,27 @@ get_header();
       mech3ax is under the
       <a href="https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12">European Union Public Licence 1.2</a>
       (<a href="<?php echo esc_url( get_theme_file_uri( 'assets/js/mech3ax-LICENSE.txt' ) ); ?>">its license text, served with this page</a>), and so is that wasm. The edits on this page are made on the JSON between unpacking and packing.</p>
+  </details>
+  <h2 class="display" id="turrets">Edit the turrets (aiTurrets, in reader.zbd)</h2>
+  <p>Drop in the game's zbd/reader.zbd and every turret in it shows in a table: its health, how far it turns
+    side to side (YAW) and how far it aims up and down (PITCH). Change the numbers in the boxes,
+    or empty both of a pair to take that limit away, and click Download: you get reader.zbd back with only
+    the turrets changed, and every other file in it exactly as it was. Each box is checked as you type, with the same
+    rules as the turret check below (a PITCH is two angles from -90 to 90, the lower first). No command line,
+    zip or JSON needed.</p>
+  <div id="turret-edit"><p>This tool needs JavaScript.</p></div>
+  <details class="ge-how">
+    <summary>How this works</summary>
+    <p>Everything runs in your browser; your file isn't uploaded. reader.zbd is a bundle of the game's
+      settings files; the turrets are in the one called aiTurrets.zrd. The page reads the bundle and that file
+      the way mech3ax's unzbd does, changes only the numbers you changed, and writes it back the way
+      rezbd does. If you change nothing, the download is the very same file. A new limit is added to the
+      turret's LIMITS (made if it has none); an emptied pair is taken out. Put the download in the game's
+      zbd folder in place of reader.zbd, and keep the original, renamed, to go back.</p>
+    <p>The original game reads YAW but ignores PITCH: for the up and down limit you need the
+      weapons patch's stand-in IFORCE2.dll, or this rebuild with turretpitch=1 in
+      mw3.cfg. The file formats are the ones worked out by
+      <a href="https://github.com/TerranMechworks/mech3ax">mech3ax</a> (European Union Public Licence 1.2).</p>
   </details>
   <h2 class="display" id="mechs">Mechs, sounds and missions (dfn, sounds.zrd, mechlib, targets, aiv, detail, interp, aiTurrets)</h2>
   <p>Give it a mech's dfn_&lt;mech&gt;.zrd.json from reader.zbd and its models from

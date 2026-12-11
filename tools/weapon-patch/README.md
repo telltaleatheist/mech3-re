@@ -61,9 +61,28 @@ That turret then aims only from level to 60 degrees up. A target below or above 
 stays where it points and doesn't fire. Without `PITCH` a turret is as in the original. A turret's record applies to
 every turret whose name starts with it (`tur_srm` is `tur_srm01` to `tur_srm08` in Op 1), in every mission.
 
-`aiTurrets.zrd` is in `zbd/reader.zbd`: edit `aiTurrets.zrd.json` in the zip `unzbd mw reader` writes, and put it
-back with `rezbd`, as for `weapons.zrd` (Adding a definition). Keep a copy of the original `reader.zbd`. The stand-in reads `PITCH` with or without weapon rows, but only on
-the exes it adds rows to (the table at the top); on any other its log says so and the turrets are as in the original.
+`aiTurrets.zrd` is in `zbd/reader.zbd`. The easy way to change it is the turret table on the weapons check page
+(`web/index.html`, "Edit the turrets"; nothing is uploaded):
+
+1. Keep a copy of the game's `zbd/reader.zbd` (rename it, for example to `reader-original.zbd`).
+2. Drop `zbd/reader.zbd` on the table. Every turret shows in a row: its health, `YAW` low and high, `PITCH` low and high.
+3. Type the numbers. For a turret that can't fire straight down, give it a `PITCH` low of, say, -10 (and a high of 60).
+   Empty both boxes of a pair to take that limit away. A box marked in red says what's wrong right below its row.
+4. Click Download reader.zbd and put it in the game's `zbd` folder in place of the old one.
+
+Unchanged, the download is the very same file; changed, only `aiTurrets.zrd` in it differs. The other way: edit
+`aiTurrets.zrd.json` in the zip `unzbd mw reader` writes, and put it back with `rezbd`, as for `weapons.zrd` (Adding a
+definition).
+
+How the table works: `web/reader-zbd.js` reads and writes the `reader.zbd` archive and its `.zrd` files in the browser, in
+the formats mech3ax's `unzbd` and `rezbd` use (written again in JavaScript, about 150 lines, rather than added to the
+gamez wasm: every other file and its table entry go back byte for byte, and a number keeps its bits unless its box
+changed). `web/turret-edit.js` makes the table, finds each key the way the game does (depth first), and checks the edited
+file with `web/mech-check.js`'s turret rules (T0 to T5) plus its own (a number in each box, a pair's two limits or
+neither, health above 0, a `YAW` low below its high). `test_turret_edit.py` holds it to a made-up `reader.zbd` and, when
+there, the game's own, against `unzbd` and `rezbd`, and runs the page in a headless Chrome (Running the checks).
+
+The stand-in reads `PITCH` with or without weapon rows, but only on the exes it adds rows to (the table at the top); on any other its log says so and the turrets are as in the original.
 The patched copy doesn't read `PITCH`: the exe has no room to spare for it beside the rows' names. This rebuild reads
 the same key with TURRET PITCH on (`turretpitch=1` in `mw3.cfg`).
 
@@ -435,6 +454,10 @@ As of 2026-11-05:
   those angles, side to side as before; without it, or with a bad one or one outside `LIMITS`, nothing changes, and
   an exe that differs at any of the 30 places it checks keeps its turrets as they were (the rows still go in). 12
   deliberate breaks of the turret part were caught (49 in all). Not yet run on a real game.
+- **The turret table (2026-12-11):** the game's `reader.zbd` unpacked and downloaded unchanged is the same file, byte
+  for byte; the JSON the page makes of each of its 178 files is `unzbd`'s; four edits read back right through `unzbd`, and
+  `rezbd` on the same edits of `unzbd`'s JSON gives the page's very bytes. 19 deliberate breaks were caught. Not yet run on
+  a real game.
 - **Not tested:** `unzbd` and `rezbd` here, as we haven't run them on this. On a real game, rows beyond the plain PPC, and whether its line clamps went in (they can't be seen directly).
 - **Not known:** whether a per-weapon array hides inside some object (the search only sees plain global arrays), and what caused the crash above.
 
@@ -449,6 +472,7 @@ As of 2026-11-05:
     python tools/weapon-patch/test_gamez_edit.py
     python tools/weapon-patch/test_gamez_zbd.py --game GAME --unzbd P --rezbd P --weapons weapons.zrd.json
     python tools/weapon-patch/test_gamez_page.py --game GAME
+    python tools/weapon-patch/test_turret_edit.py [--game GAME --unzbd P --rezbd P]
     python tools/weapon-patch/test_mech_check.py
 
 `test_weapon_check.py` needs Node and no game files: it runs `check_weapons.py` and the page's `web/weapon-check.js` on the same
