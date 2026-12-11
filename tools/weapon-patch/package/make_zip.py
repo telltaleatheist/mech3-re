@@ -33,6 +33,8 @@ def make(version, out_dir):
     digest = hashlib.sha256(dll).hexdigest()
     if digest != DLL_SHA256 or len(dll) != DLL_SIZE:
         raise SystemExit(f'the built DLL is {len(dll)} bytes, sha256 {digest}: not the tested one, {DLL_SHA256}')
+    if digest not in (HERE / 'install.cmd').read_text():  # so the next release's install.cmd updates this one
+        raise SystemExit(f'install.cmd does not list {digest} among the released stand-ins')
     files = {'HOW-TO-INSTALL.txt': crlf((HERE / 'HOW-TO-INSTALL.txt').read_bytes()),
              'install.cmd': crlf((HERE / 'install.cmd').read_bytes()),
              'restore.cmd': crlf((HERE / 'restore.cmd').read_bytes()),

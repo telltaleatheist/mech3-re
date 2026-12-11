@@ -3,4 +3,7 @@
 3. Start the game the way you always do, and look for the plain PPC in the mech lab's weapon list.
 4. If it isn't there, send weapon-patch.log from your game folder. restore.cmd undoes it all the same way.
 
+To update from an older version of the patch, do the same: drop your game folder onto this version's install.cmd.
+It replaces only the patch's IFORCE2.dll, and keeps IFORCE2o.dll and your weapon-rows.txt.
+
 Your weapons are in weapon-rows.txt in the game folder. README.md has the rest, including the warnings.

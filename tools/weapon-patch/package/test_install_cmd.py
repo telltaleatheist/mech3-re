@@ -1,7 +1,8 @@
 """install.cmd and restore.cmd on real Windows cmd, in a scratch folder with dummy game files. Needs Windows and an unzipped
-release, as make_zip.py makes it. No game file is touched, and the stand-in is never loaded.
+release, as make_zip.py makes it, and the stand-in of each older release (install-files\IFORCE2-standin.dll in its zip;
+1.0.0's is IFORCE2.dll) for the updates. No game file is touched, and the stand-in is never loaded.
 
-    python test_install_cmd.py <unzipped release> <scratch folder>
+    python test_install_cmd.py <unzipped release> <scratch folder> <older stand-in>...
 """
 import shutil
 import subprocess
@@ -12,7 +13,8 @@ ZIP, SCRATCH = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 OURS = (ZIP / 'install-files' / 'IFORCE2-standin.dll').read_bytes()
 SHIPPED_ROWS = (ZIP / 'install-files' / 'weapon-rows.txt').read_bytes()
 ORIGINAL = b'MZ' + bytes(61438)  # the game's is 61,440 bytes; this is a dummy
-failures = []
+OLDER = {Path(a).resolve(): Path(a).read_bytes() for a in sys.argv[3:]}
+failures = [] if OLDER else ['no older stand-in given, so no update was tried']
 
 
 def run(script, *args, folder=ZIP):
@@ -66,7 +68,7 @@ game = fresh()
 case('a fresh install', run('install.cmd', game), 0, 'Installed in', game,
      after={'IFORCE2o.dll': ORIGINAL, 'IFORCE2.dll': OURS, 'weapon-rows.txt': SHIPPED_ROWS, 'Mech3.exe': b'dummy exe'})
 installed = snapshot(game)
-case('install twice', run('install.cmd', game), 1, 'already', game, before=installed)
+case('install twice', run('install.cmd', game), 0, 'already this version', game, before=installed)
 case('a restore', run('restore.cmd', game), 0, 'Restored in', game,
      after={'IFORCE2.dll': ORIGINAL, 'weapon-rows.txt': SHIPPED_ROWS})
 if (game / 'IFORCE2o.dll').exists():
@@ -99,11 +101,54 @@ case('only Mech3fixup.exe, restore', run('restore.cmd', game), 0, 'Restored in',
 game = fresh()
 (game / 'IFORCE2o.dll').write_bytes(b'foreign')
 before = snapshot(game)
-case('a foreign IFORCE2o.dll', run('install.cmd', game), 1, 'already', game, before=before)
+case('a foreign IFORCE2o.dll, the original as IFORCE2.dll', run('install.cmd', game), 1, '61,440 bytes', game, before=before)
 case('restore with a foreign IFORCE2.dll', run('restore.cmd', game), 1, "isn't this patch's file", game, before=before)
 (game / 'IFORCE2.dll').unlink()
 before = snapshot(game)
 case('restore with IFORCE2.dll missing', run('restore.cmd', game), 1, 'by hand', game, before=before)
+case('install with IFORCE2.dll missing', run('install.cmd', game), 1, 'Rename it to IFORCE2.dll', game, before=before)
+
+game = fresh()
+(game / 'IFORCE2.dll').rename(game / 'IFORCE2o.dll')
+(game / 'IFORCE2.dll').write_bytes(ORIGINAL)  # the original put back by hand, IFORCE2o.dll left
+before = snapshot(game)
+case('the original back by hand, IFORCE2o.dll left', run('install.cmd', game), 1, "can't tell which one", game, before=before)
+(game / 'IFORCE2.dll').write_bytes(b'MZ another mod')
+before = snapshot(game)
+case('IFORCE2.dll from something else', run('install.cmd', game), 1, 'any version of this patch', game, before=before)
+
+for path, older in OLDER.items():
+    game = fresh('update (x86) & co')
+    (game / 'IFORCE2.dll').rename(game / 'IFORCE2o.dll')
+    (game / 'IFORCE2.dll').write_bytes(older)
+    (game / 'weapon-rows.txt').write_bytes(b'# my own rows\r\n')
+    (game / 'weapon-patch.log').write_bytes(b'an old log\r\n')
+    before = snapshot(game)
+    case(f'an update from {path.parent.name}', run('install.cmd', game), 0, 'Updated in', game,
+         after={**before, 'IFORCE2.dll': OURS})
+    if set(snapshot(game)) != set(before):
+        failures.append(f'the update left {sorted(snapshot(game))}')
+    updated = snapshot(game)
+    case('and again, already current', run('install.cmd', game), 0, 'already this version', game, before=updated)
+    case('and a restore', run('restore.cmd', game), 0, 'Restored in', game, after={'IFORCE2.dll': ORIGINAL})
+
+    game = fresh()
+    (game / 'IFORCE2.dll').rename(game / 'IFORCE2o.dll')
+    (game / 'IFORCE2.dll').write_bytes(older)
+    case(f'an update from {path.parent.name}, no weapon-rows.txt', run('install.cmd', game), 0, 'Updated in', game,
+         after={'IFORCE2.dll': OURS, 'IFORCE2o.dll': ORIGINAL, 'weapon-rows.txt': SHIPPED_ROWS})
+
+    game = fresh()
+    (game / 'IFORCE2.dll').rename(game / 'IFORCE2o.dll')
+    (game / 'IFORCE2.dll').write_bytes(older)
+    before = snapshot(game)
+    with open(game / 'IFORCE2.dll', 'rb'):  # held open, as a running game holds it
+        case(f'an update from {path.parent.name}, the DLL in use', run('install.cmd', game), 1, "couldn't update", game, before=before)
+
+    game = fresh()
+    (game / 'IFORCE2.dll').write_bytes(older)  # pasted over the original
+    before = snapshot(game)
+    case(f'{path.parent.name} pasted over the original', run('install.cmd', game), 1, 'overwritten', game, before=before)
 
 game = fresh()
 before = snapshot(game)
