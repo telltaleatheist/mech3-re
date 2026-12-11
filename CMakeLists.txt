@@ -403,6 +403,7 @@ add_library(mw3core STATIC
   src/upgrades/mods/import_texts.cpp
   src/upgrades/mods/import_loadout.cpp
   src/upgrades/mods/salvage_chance.cpp
+  src/upgrades/mods/turret_pitch.cpp
   src/upgrades/mods/loadout_fallback.cpp
   src/upgrades/mods/entry_archives.cpp
   src/upgrades/mods/bz2_read.cpp

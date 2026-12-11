@@ -1,7 +1,9 @@
 # Add weapons to MechWarrior 3 1.2's mech lab
 
 Two ways to add rows to the mech lab's weapon table, so weapons defined in `weapons.zrd` can be fitted to a mech.
-The example, `rows-plain-ppc.txt`, adds the plain PPC, which the game defines and names but never offers.
+The example, `rows-plain-ppc.txt`, adds the plain PPC, which the game defines and names but never offers. The stand-in
+DLL also lets a turret in `aiTurrets.zrd` have limits on how far it aims up and down (A turret's up and down limits,
+below).
 
 This folder holds no game files and no built files. It stands apart from the rebuild in this repository; no game
 build uses it.
@@ -21,6 +23,7 @@ Made with AI assistance, by Claude.
 | Exes | official 1.2, NOCD 1.2, and either with ZipperFixup: anything else is left alone | only the ones in `ACCEPTED` |
 | Needs | nothing: the zip's `install.cmd` | Python |
 | Antivirus | **may be flagged** | less likely |
+| A turret's `PITCH` | read | ignored |
 
 Use the stand-in unless you have a reason not to. Use the patched copy if your antivirus objects, or you want one file
 you can start beside the original.
@@ -41,8 +44,28 @@ start: restore it (below) or take it out of quarantine.
 
 **If the game says `IFORCE2o.dll` was not found,** the stand-in is in the game folder without the original beside it. Put the original `IFORCE2.dll` back, 61,440 bytes, then run `install.cmd`.
 
-To change your rows, edit `weapon-rows.txt` in the game folder with any text editor. Each time the game starts, the stand-in writes one line to `weapon-patch.log` beside it, saying how many weapons it added or why it added none, such as
-`weapon-rows.txt line 3: family is not 0..14`. **Past that, it never stops the game:** a bad row, a missing file or an exe it doesn't recognise means no changes at all, and the game runs as usual.
+To change your rows, edit `weapon-rows.txt` in the game folder with any text editor. Each time the game starts, the stand-in writes two lines to `weapon-patch.log` beside it: how many weapons it added or why it added none, such as
+`weapon-rows.txt line 3: family is not 0..14`, and then whether it reads the turrets' `PITCH`. **Past that, it never stops the game:** a bad row, a missing file or an exe it doesn't recognize means no changes at all, and the game runs as usual.
+
+### A turret's up and down limits (PITCH)
+
+In the original game every turret can aim from straight down to straight up: `aiTurrets.zrd` sets only how far one
+turns side to side (`LIMITS` / `YAW`). With the stand-in installed, a turret's `LIMITS` may also hold `PITCH`, the
+lowest and highest it aims, in degrees, from -90 (straight down) to 90 (straight up), the lower first:
+
+    "tur_srm", [ ..., "LIMITS", ["YAW", [-30.0, 30.0], "PITCH", [0.0, 60.0]] ]
+
+That turret then aims only from level to 60 degrees up. A target below or above that is outside its reach: the turret
+stays where it points and doesn't fire. Without `PITCH` a turret is as in the original. A turret's record applies to
+every turret whose name starts with it (`tur_srm` is `tur_srm01` to `tur_srm08` in Op 1), in every mission.
+
+`aiTurrets.zrd` is in `zbd/reader.zbd`: edit `aiTurrets.zrd.json` in the zip `unzbd mw reader` writes, and put it
+back with `rezbd`, as for `weapons.zrd` (Adding a definition). Keep a copy of the original `reader.zbd`. The stand-in reads `PITCH` with or without weapon rows, but only on
+the exes it adds rows to (the table at the top); on any other its log says so and the turrets are as in the original.
+The patched copy doesn't read `PITCH`: the exe has no room to spare for it beside the rows' names. This rebuild reads
+the same key with TURRET PITCH on (`turretpitch=1` in `mw3.cfg`).
+
+Check the file first (below): `python tools/weapon-patch/check_mech.py aiTurrets.zrd.json`.
 
 ### Building it yourself
 
@@ -275,7 +298,7 @@ that isn't a keyword renames the group), its keywords' numbers, a group name twi
 that doesn't exist. The game's own file gives notes only: three `VOICE_QUEUE`s, the AMS's `3D` list, the six ammo groups'
 `PLAY_COUNT`, and six names that point nowhere (`docs/discoveries.md`, Sound).
 
-### Checking a mission's files (targets, aiv, detail.zrd, the scripts)
+### Checking a mission's files (targets, aiv, detail.zrd, aiTurrets, the scripts)
 
 The same tool checks the files modders reach less often. Each mission's reader archive (`unzbd mw reader
 "zbd/c1/reader1.zbd" c1-reader1.zip`, one per mission) holds `targets.zrd.json`, `aiv.zrd.json` and the regions
@@ -296,6 +319,10 @@ The same tool checks the files modders reach less often. Each mission's reader a
 - `detail.zrd`: the settings the game reads, each a list of ( condition value ) pairs, the conditions' names and
   operators, the value names (exact, capitals too), and pairs after a `DEFAULT`, which the game never reaches. It sets
   the options only on a first start.
+- `aiTurrets.zrd` (in the main `reader.zbd`): the `TURRET` records, the keys inside `LIMITS` (`YAW` and `PITCH`; any
+  other is ignored), and a `PITCH` of two numbers, each from -90 to 90, the lower first. A number past 90 folds back
+  (the game takes its sine), a low above the high makes the turret refuse every target, a word in place of a number is
+  read as -90 or 90, and a `PITCH` without two numbers is ignored. Every `PITCH` gets a note that the original game ignores it. The shipped file checks clean.
 - The scripts: every command as the interpreter matches it (by its first letter, then by name or by its first few
   letters), so it names words the game skips and words it runs as another command, missing or wrong arguments,
   `source` naming no script, more than 16 words on a line, and an `ifdef` with no `endif`.
@@ -401,6 +428,11 @@ As of 2026-11-05:
 - **On a real game, through a launcher that checks the exe's hash:** the stand-in works, with the PPC fitted, saved, restarted, fired and damaging a target. A patched copy is refused there.
 - **A new definition, in the emulator:** one added to `weapons.zrd`, copied from the PPC with its own weight and damage, is read by the game's own code on both routes. Its name, HUD text, weight, slots, ammo, damage and place in the store all line up, and no other
   definition changes. 5 deliberate breaks were caught. On an exe without its row, it's only one more definition.
+- **A turret's `PITCH`, in the emulator only (2026-12-11):** the stand-in mapped as above, the game's own turret
+  constructor and setup run on made-up definitions: with `PITCH` the turret's limits are the ones the game makes for
+  those angles, side to side as before; without it, or with a bad one or one outside `LIMITS`, nothing changes, and
+  an exe that differs at any of the 30 places it checks keeps its turrets as they were (the rows still go in). 12
+  deliberate breaks of the turret part were caught (49 in all). Not yet run on a real game.
 - **Not tested:** `unzbd` and `rezbd` here, as we haven't run them on this. On a real game, rows beyond the plain PPC, and whether its line clamps went in (they can't be seen directly).
 - **Not known:** whether a per-weapon array hides inside some object (the search only sees plain global arrays), and what caused the crash above.
 
@@ -423,7 +455,7 @@ also holds the field table to the modding reference and to the readers in `src/`
 `test_gamez_check.py` does the same for `check_gamez.py` and `web/gamez-check.js` on made-up worlds with their animations and
 weapons, checks the page's zip reading and sorting against Python's, and holds the whole-number keys to the game's JSON readers
 (gamez_json.cpp, cls_mechlib_json.cpp) and the weapon keys read as animations and models to zwep_init.cpp.
-`test_mech_check.py` does the same for `check_mech.py` and `web/mech-check.js` on made-up mechs, holds their field table to the
+`test_mech_check.py` does the same for `check_mech.py` and `web/mech-check.js` on made-up mechs and turrets, holds their field table to the
 modding reference's dfn registry and the mech readers (mech_reader.cpp, player_view.cpp, mech_data.cpp) and their names to
 mech_names.cpp, its sound words to the sound readers (zsnd_init.cpp, zsnd_grp.cpp, sound_extra.cpp) and its part names
 and build order to mech_names.cpp and mech_build.cpp, and with `--stock DIR` (a folder of `unzbd`'s reader files) checks

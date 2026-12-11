@@ -66,7 +66,7 @@
       <a href="https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12">European Union Public Licence 1.2</a>
       (<a href="mech3ax-LICENSE.txt">its license text, served with this page</a>), and so is that wasm. The edits on this page are made on the JSON between unpacking and packing.</p>
   </details>
-  <h2 class="display" id="mechs">Mechs, sounds and missions (dfn, sounds.zrd, mechlib, targets, aiv, detail, interp)</h2>
+  <h2 class="display" id="mechs">Mechs, sounds and missions (dfn, sounds.zrd, mechlib, targets, aiv, detail, interp, aiTurrets)</h2>
   <p>Give it a mech's <code>dfn_&lt;mech&gt;.zrd.json</code> from <code>reader.zbd</code> and its models from
     <code>mechlib.zbd</code> (<code>mech_&lt;mech&gt;.flt.json</code> and <code>mech_&lt;mech&gt;_1.flt.json</code>),
     <code>sounds.zrd.json</code>, or the whole zips <code>unzbd</code> writes. It reads each field as the game does and
@@ -75,7 +75,9 @@
     <code>targets.zrd.json</code> and <code>aiv.zrd.json</code> (with its <code>reg_*.zrd.json</code> regions and the
     world's <code>metadata.json</code> from <code>anim.zbd</code>), <code>detail.zrd.json</code> and the scripts'
     <code>interp.json</code> are checked too: the targets' animations, the vehicles' settings, orders and radio voices,
-    detail.zrd's conditions and values, and every script command the game would skip. Add the
+    detail.zrd's conditions and values, and every script command the game would skip. In
+    <code>aiTurrets.zrd.json</code> it checks each turret's <code>LIMITS</code>, and a <code>PITCH</code> (two angles
+    from -90 to 90, the lower first). Add the
     <code>Mech3Msg.dll</code> you play with and every message name (<code>MSG_...</code>) in the reader files is checked
     against it: a name the DLL lacks shows in the game as the name itself.</p>
   <div id="mech-check"><p>This check needs JavaScript.</p></div>

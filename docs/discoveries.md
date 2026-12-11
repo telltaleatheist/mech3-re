@@ -294,6 +294,14 @@ From the port of the damage code, checked in an emulator against the original
 - **Turrets swing half way to their target every eighth of a second**,
   however far they have to turn, so a turret is never caught facing the
   wrong way for long.
+- **Every turret can aim straight down.** The game gives every turret the
+  same reach up and down, from straight down to straight up, and the turrets'
+  file (`aiTurrets.zrd`) has a setting only for how far one turns side to
+  side. So a tower turret shoots a mech standing at its foot. The check for
+  the up and down reach is there and works: given a narrower one, a turret
+  holds its fire on anything outside it. The weapons patch's stand-in DLL and
+  this rebuild (TURRET PITCH) read a `PITCH` setting for it
+  (docs/vehicles.md, The turrets).
 - **Tanks and trucks don't check for walls ahead.** Each vehicle has
   twelve collision points on its body, but a slip in how they are read from
   the model leaves their count at zero, so a vehicle checks for walls only

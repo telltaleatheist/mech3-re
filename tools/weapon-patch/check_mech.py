@@ -1357,6 +1357,71 @@ def interp_word(word):
     return 'miss', None
 
 
+class Turrets(Check):
+    """aiTurrets.zrd as the turret loader (0x4a76b0) walks TURRET's name and definition pairs, and each definition's
+    LIMITS as the setup (0x4a6270) and the weapons patch's stand-in read it: YAW, and PITCH, which only the stand-in and
+    this rebuild's TURRET PITCH read (docs/vehicles.md, The turrets)."""
+
+    def check(self, root):
+        found = game_find(root, 'TURRET') if root.kind == 'list' else None
+        if not found or found[1] is None or found[1].kind != 'list':
+            self.say('T0', root.line, None,  # rule:T0
+                     'aiTurrets.zrd holds TURRET, then a ( ) list of each turret\'s name and its ( ) list. This file '
+                     'has none, so the game makes no turrets from it.')
+            return 0
+        v, n = found[1].value, 0
+        for i in range(0, len(v) - 1, 2):
+            if v[i].kind == 'str' and v[i + 1].kind == 'list':
+                self.entry(v[i].value, v[i + 1])
+                n += 1
+        return n
+
+    def entry(self, where, d):
+        lim = game_find(d, 'LIMITS')
+        if not lim or lim[1] is None or lim[1].kind != 'list':
+            return
+        for key, _ in pairs_of(lim[1]):
+            if key.value not in ('YAW', 'PITCH'):
+                self.say('T4', key.line, where,  # rule:T4
+                         f'{where}: LIMITS holds YAW and PITCH, so the game ignores {key.value}. Names must match '
+                         'exactly, capitals too.', severity='warning')
+        pitch = game_find(lim[1], 'PITCH')
+        if pitch:
+            self.pitch(where, pitch[0], pitch[1])
+
+    def pitch(self, where, key, v):
+        lead = f'{where}: LIMITS PITCH'
+        if v is None or v.kind != 'list' or len(v.value) < 2:
+            self.say('T1', key.line, where,  # rule:T1
+                     f'{lead} takes a ( ) list of two numbers, low and high, in degrees. This isn\'t one, so it is '
+                     'ignored and the turret aims from straight down to straight up.')
+            return
+        lo, hi = v.value[0], v.value[1]
+        bad = False
+        for node, default in ((lo, '-90'), (hi, '90')):
+            if node.kind != 'num':
+                self.say('T1', node.line, where,  # rule:T1
+                         f'{lead}: {describe(node)} is where a number goes, so {default} is read in its place.')
+                bad = True
+        if len(v.value) > 2:
+            self.say('T1', v.value[2].line, where,  # rule:T1
+                     f'{lead} takes two numbers, low and high; the rest are ignored.', severity='warning')
+        if bad:
+            return
+        for node in (lo, hi):
+            if not -90 <= float(node.value) <= 90:
+                self.say('T3', node.line, where,  # rule:T3
+                         f'{lead}: {node.value} is outside -90 to 90. The limit is taken as the angle\'s sine, so past '
+                         'straight up or down it turns back on itself. Write an angle from -90 (down) to 90 (up).')
+        if float(lo.value) > float(hi.value):
+            self.say('T2', lo.line, where,  # rule:T2
+                     f'{lead}: the low limit, {lo.value}, is above the high one, {hi.value}, so no direction is '
+                     'between them and the turret never fires. Write the lower angle first.')
+        self.say('T5', key.line, where,  # rule:T5
+                 f'{where}: the original game ignores PITCH. It works with the weapons patch\'s stand-in IFORCE2.dll, '
+                 'and in this rebuild with turretpitch=1 in mw3.cfg.', severity='note')
+
+
 class Scripts(Check):
     """interp.zbd's scripts (unzbd's interp.json): each line's command as the interpreter matches it (0x590e80, the
     dispatcher 0x591300)."""
@@ -1464,13 +1529,15 @@ MISSION_FILES = {'targets': Targets, 'aiv': Aiv, 'detail': Detail}
 
 
 def reader_kind(file):
-    """What a file is to this check, by its name: 'model', 'sounds', 'targets', 'aiv', 'detail', 'interp', 'meta'
-    (a metadata.json: the anim export's names), 'region', 'skip' (another reader file) or 'dfn'."""
+    """What a file is to this check, by its name: 'model', 'sounds', 'turrets', 'targets', 'aiv', 'detail', 'interp',
+    'meta' (a metadata.json: the anim export's names), 'region', 'skip' (another reader file) or 'dfn'."""
     base = base_of(file).lower()
     if model_name(file):
         return 'model'
     if base.startswith('sounds'):
         return 'sounds'
+    if base.startswith('aiturrets') and base.endswith('.json'):
+        return 'turrets'
     for kind in ('targets', 'aiv', 'detail', 'interp'):
         if base.startswith(kind) and base.endswith('.json'):
             return kind
@@ -1552,7 +1619,7 @@ def check(files, rows_text=None, dll=None):
     if rows_text is not None:
         weapons |= {row['name'].lower() for row in check_rows(rows_text, out)}
     summary = {'mechs': 0, 'loadouts': 0, 'weapons': 0, 'models': 0, 'sets': 0, 'sounds': 0, 'groups': 0,
-               'targets': 0, 'vehicles': 0, 'orders': 0, 'settings': 0, 'scripts': 0, 'messages': 0}
+               'turrets': 0, 'targets': 0, 'vehicles': 0, 'orders': 0, 'settings': 0, 'scripts': 0, 'messages': 0}
     mechs, models = {}, {}
     anims, regions = None, {}
     for file in sorted(files):
@@ -1572,6 +1639,15 @@ def check(files, rows_text=None, dll=None):
             continue
         if kind == 'interp':
             summary['scripts'] += Scripts(file, 'interp', out).check(files[file])
+            continue
+        if kind == 'turrets':
+            try:
+                root = parse_json(files[file])
+            except JsonError as e:
+                problem(out, 'T0', file, e.line, None,  # rule:T0
+                        f'This isn\'t valid JSON at line {e.line}, column {e.column}: {e.what}.')
+                continue
+            summary['turrets'] += Turrets(file, 'turrets', out).check(root)
             continue
         if kind in MISSION_FILES:
             if kind == 'targets':

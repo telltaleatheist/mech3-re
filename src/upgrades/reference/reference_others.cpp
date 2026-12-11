@@ -28,8 +28,11 @@ File turrets() {
               {T, "IS_IDLE", "flag", "unset", "", "Starts idle."},
               {T, "SOUNDS", "a block", "none", "", "Its sounds: `FIRE`."},
               {"TURRET/<turret>/SOUNDS", "FIRE", "a sound", "none", "", "Played as it fires."},
-              {T, "LIMITS", "a block", "none", "", "How far it turns: `YAW`."},
+              {T, "LIMITS", "a block", "none", "", "How far it turns: `YAW`, and `PITCH`."},
               {"TURRET/<turret>/LIMITS", "YAW", "list: min max (deg)", "-360 360", "", "Its yaw range."},
+              {"TURRET/<turret>/LIMITS", "PITCH", "list: low high (deg)", "-90 90", "-90 to 90, the lower first",
+               "Ours (BT-67): how far it aims down and up. Read with TURRET PITCH on (`turretpitch=1` in mw3.cfg, off by "
+               "default), and in the original only through the weapons patch's stand-in IFORCE2.dll."},
               {T, "BBOX", "int", "1", "", "Hit by its box (1) or its polygons."},
               {T, "WEAPON", "a block", "none", "", "Its weapon: the keys below."},
               {"TURRET/<turret>/WEAPON", "NAME", "a weapons.zrd name", "none", "", "The weapon."},

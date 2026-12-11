@@ -576,6 +576,56 @@ def mission_cases():
     return out
 
 
+# ---- aiTurrets.zrd ----
+
+TU = 'aiTurrets.zrd.json'
+
+
+def turrets_base():
+    return ['GENERIC_DESTROY_ANIM', ['destroy_tur_generic'],
+            'TURRET', ['tur_srm', ['PARTS', ['turret', 'gun', 'firepoint'], 'HEALTH', [20.0]],
+                       'triturret', ['HEALTH', [40.0], 'LIMITS', ['YAW', [-30.0, 30.0]]]]]
+
+
+def turret_cases():
+    out = []
+
+    def case(name, limits=None, expect=(), raw=None, top=None):
+        """limits: tur_las's LIMITS list, added to the base; top: the whole file's list instead."""
+        t = top if top is not None else turrets_base()
+        if limits is not None:
+            t[t.index('TURRET') + 1] += ['tur_las', ['HEALTH', [30.0], 'LIMITS', limits]]
+        texts = {TU: raw if raw is not None else text(t)}
+        out.append({'name': 'turrets: ' + name, 'files': texts, 'rows': None,
+                    'expected': [(c, TU, line(texts[TU]) if callable(line) else line, w) for c, line, w in expect]})
+
+    def at_(needle, nth=1):
+        return lambda t: line_of(t, needle, nth)
+
+    T5 = ('T5', at_('"PITCH"'), 'tur_las')
+    case('clean, YAW alone')
+    case('PITCH', ['YAW', [-30.0, 30.0], 'PITCH', [0.0, 60.0]], expect=[T5])
+    case('PITCH in whole numbers', ['PITCH', [0, 60]], expect=[T5])
+    case('PITCH not a list', ['PITCH', 5], expect=[('T1', at_('"PITCH"'), 'tur_las')])
+    case('PITCH of one value', ['PITCH', [10.0]], expect=[('T1', at_('"PITCH"'), 'tur_las')])
+    case('PITCH with a word', ['PITCH', ['low', 'high']],
+         expect=[('T1', at_('"low"'), 'tur_las'), ('T1', at_('"high"'), 'tur_las')])
+    case('PITCH of three values', ['PITCH', [0.0, 60.0, 7.5]], expect=[('T1', at_('7.5'), 'tur_las'), T5])
+    case('PITCH low above high', ['PITCH', [45.0, -10.0]], expect=[('T2', at_('45.0'), 'tur_las'), T5])
+    case('PITCH past straight up and down', ['PITCH', [-120.0, 100.0]],
+         expect=[('T3', at_('-120.0'), 'tur_las'), ('T3', at_('100.0'), 'tur_las'), T5])
+    case('PITCH past and reversed', ['PITCH', [95.0, 91]],
+         expect=[('T3', at_('95.0'), 'tur_las'), ('T3', at_('91\n'), 'tur_las'), ('T2', at_('95.0'), 'tur_las'), T5])
+    case('a key LIMITS lacks', ['YAW', [-30.0, 30.0], 'PICTH', [0.0, 60.0]],
+         expect=[('T4', at_('"PICTH"'), 'tur_las')])
+    case('PITCH found inside YAW\'s list first', ['YAW', [-30.0, 30.0, 'PITCH', [1]], 'PITCH', [0.0, 60.0]],
+         expect=[('T1', at_('"PITCH"'), 'tur_las')])
+    case('no TURRET', top=['GENERIC_DESTROY_ANIM', ['destroy_tur_generic']], expect=[('T0', 1, None)])
+    case('TURRET not a list', top=['TURRET', 5], expect=[('T0', 1, None)])
+    case('not JSON', raw='[["TURRET", [', expect=[('T0', 1, None)])
+    return out
+
+
 # ---- message names (Mech3Msg.dll) ----
 
 SA = 'c1/sainfo.zrd.json'
@@ -907,6 +957,16 @@ def against_mission_sources(fields):
     return bad
 
 
+def against_turret_source():
+    """The turret check's LIMITS keys are the setup's (turret.cpp, YAW) and the TURRET PITCH upgrade's (PITCH)."""
+    setup = region('mech3/turret.cpp', 'void Turret::setup(', '"BBOX"')
+    limits = setup[setup.index('"LIMITS"'):]
+    pitch = (SRC / 'upgrades' / 'mods' / 'turret_pitch.cpp').read_text()
+    keys = set(re.findall(r'get_vec2\(\w+, "(\w+)"', limits)) | set(re.findall(r'get_vec2\(\w+, "(\w+)"', pitch))
+    checked = set(re.findall(r"\('(\w+)', '(\w+)'\)", PY.read_text().split('class Turrets')[1].split('def pitch')[0])[0])
+    return [] if keys == checked == {'YAW', 'PITCH'} else [f'turrets: the readers take {keys}, the check {checked}']
+
+
 def against_wanted():
     """The page keeps the files the check reads from a dropped zip or folder and skips the rest: every reader file is
     read for its message names."""
@@ -1089,10 +1149,10 @@ def broken_copy(path, index, folder):
 
 
 def main(argv):
-    all_cases = cases() + sound_cases() + model_cases() + mission_cases() + message_cases()
+    all_cases = cases() + sound_cases() + model_cases() + mission_cases() + message_cases() + turret_cases()
     py, js = run_py(PY, all_cases), run_js(JS, all_cases)
     failures = (judge(all_cases, py, js) + against_sources() + against_marks() + against_message_marks() +
-                against_wanted())
+                against_wanted() + against_turret_source())
     if '--stock' in argv:
         failures += against_stock(argv[argv.index('--stock') + 1],
                                   argv[argv.index('--mechlib') + 1] if '--mechlib' in argv else None)

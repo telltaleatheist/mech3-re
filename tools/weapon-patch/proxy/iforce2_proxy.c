@@ -1,8 +1,10 @@
-// A stand-in for IFORCE2.dll that adds rows to the mech lab's weapon table in memory, leaving Mech3.exe
-// untouched on disk. Its exports forward to the renamed original (iforce2_proxy.def). See ../README.md.
+// A stand-in for IFORCE2.dll that adds rows to the mech lab's weapon table in memory, and reads a turret's
+// LIMITS / PITCH in aiTurrets.zrd, leaving Mech3.exe untouched on disk. Its exports forward to the renamed
+// original (iforce2_proxy.def). See ../README.md.
 //
-// It runs before the game's entry point. Whatever goes wrong, it changes nothing, writes one line to
-// weapon-patch.log beside it, and lets the game run as it is: it never fails the load.
+// It runs before the game's entry point. Whatever goes wrong, it changes nothing, writes why to
+// weapon-patch.log beside it (a line for the weapons, one for the turrets), and lets the game run as it is: it
+// never fails the load.
 #include <windows.h>
 
 #define IMAGE 0x400000u
@@ -81,13 +83,13 @@ static char* put_num(char* p, DWORD v) {
   return p;
 }
 
-// The one line of this run. A log that can't be written is not an error.
+static char g_log[512];
+static DWORD g_log_len;
+
+// A line of this run's log, written by flush_log. Each part's text is short, so two lines fit.
 static void log_line(const char* what, DWORD number, const char* detail) {
-  char path[MAX_PATH], line[256];
-  char* p = line;
-  HANDLE f;
-  DWORD done;
-  if (!beside("weapon-patch.log", path, sizeof path)) return;
+  char* p = g_log + g_log_len;
+  if (g_log_len > sizeof g_log - 256) return;
   p = put_str(p, MARKER);
   p = put_str(p, ": ");
   p = put_str(p, what);
@@ -101,9 +103,18 @@ static void log_line(const char* what, DWORD number, const char* detail) {
   }
   *p++ = '\r';
   *p++ = '\n';
+  g_log_len = (DWORD)(p - g_log);
+}
+
+// The log, in one write. A log that can't be written is not an error.
+static void flush_log(void) {
+  char path[MAX_PATH];
+  HANDLE f;
+  DWORD done;
+  if (!g_log_len || !beside("weapon-patch.log", path, sizeof path)) return;
   f = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
   if (f == INVALID_HANDLE_VALUE) return;
-  WriteFile(f, line, (DWORD)(p - line), &done, NULL);
+  WriteFile(f, g_log, g_log_len, &done, NULL);
   CloseHandle(f);
 }
 
@@ -375,7 +386,7 @@ static BYTE* build_table(const Row* rows, DWORD count) {
   return table;
 }
 
-static void apply(void) {
+static void apply_weapons(void) {
   char path[MAX_PATH];
   BYTE* text = NULL;
   Row* rows = NULL;
@@ -387,10 +398,6 @@ static void apply(void) {
   const char* bad;
   int found;
 
-  if (!known_exe()) {
-    log_line("no changes: not an exe it knows (each patch site differs from Mech3.exe 1.2's)", 0, NULL);
-    return;
-  }
   if (!beside("weapon-rows.txt", path, sizeof path) || !(text = read_file(path, MAX_ROW_FILE, &text_size))) {
     log_line("no changes: no weapon-rows.txt it can read", 0, NULL);
     return;
@@ -447,6 +454,83 @@ done:
   if (msg) VirtualFree(msg, 0, MEM_RELEASE);
 }
 
+// ---- the turrets: LIMITS / PITCH in aiTurrets.zrd (docs/vehicles.md, The turrets) ----
+
+#define TURRET_CALL 0x4a5fa1u   // the constructor 0x4a5c60's `call 0x4a6270`
+#define TURRET_SETUP 0x4a6270u  // thiscall (destroy animation, definition), ret 8
+#define READER_FIND 0x5569e0u   // fastcall (node, key): the item after key, lists searched depth first
+#define READER_VEC2 0x5570d0u   // fastcall (node, key, float[2]), ret 4: false without two items
+#define LIMITS_MAKE 0x4a4b30u   // thiscall on turret +0x20c (pitch lo, pitch hi, yaw lo, yaw hi), ret 0x10
+#define DEG_TO_RAD 0x5c8860u    // the double YAW's degrees are taken by (0x4a678f)
+
+// Each a byte or a dword the hook relies on, as Mech3.exe 1.2 has it.
+static const struct { DWORD at, size, value; } TURRET_SITES[] = {
+    {TURRET_CALL, 1, 0xe8}, {TURRET_CALL + 1, 4, TURRET_SETUP - (TURRET_CALL + 5)},
+    {0x4a6278, 1, 0x68}, {0x4a6279, 4, 0x5b692b},  // the setup's own exception handler
+    {0x4a6bd4, 1, 0xc2}, {0x4a6bd5, 1, 0x08},
+    // YAW's path: "LIMITS", "YAW", lea ecx [esi+0x20c], fstp [esi+0x204], fstp [esi+0x208], call 0x4a4b30
+    {0x4a674b, 4, 0x5e8474}, {0x4a6767, 4, 0x5e8470}, {0x4a67a9, 4, 0x20c}, {0x4a67c0, 4, 0x204},
+    {0x4a67cc, 4, 0x208}, {0x4a67d5, 1, 0xe8}, {0x4a67d6, 4, LIMITS_MAKE - 0x4a67da},
+    {READER_FIND, 1, 0x6a}, {READER_FIND + 1, 1, 1}, {READER_FIND + 2, 1, 0xe8}, {READER_FIND + 3, 4, 0x556930 - 0x5569e7},
+    {READER_VEC2, 1, 0xe8}, {READER_VEC2 + 1, 4, READER_FIND - 0x5570d5}, {0x5570db, 1, 0xe8},
+    {0x5570dc, 4, 0x556c00 - 0x5570e0}, {0x5570e0, 1, 0xc2}, {0x5570e1, 1, 4},
+    {LIMITS_MAKE, 1, 0x56}, {LIMITS_MAKE + 1, 1, 0x8b}, {LIMITS_MAKE + 2, 1, 0xf1}, {0x4a4b83, 1, 0xc2},
+    {0x4a4b84, 1, 0x10},
+    {DEG_TO_RAD, 4, 0xa2529983}, {DEG_TO_RAD + 4, 4, 0x3f91df46},
+};
+#define TURRET_SITE_COUNT (sizeof TURRET_SITES / sizeof TURRET_SITES[0])
+
+typedef void(__thiscall* SetupFn)(void* turret, void* anim, void* def);
+typedef void*(__fastcall* FindFn)(void* node, const char* key);
+typedef int(__fastcall* Vec2Fn)(void* node, const char* key, float* out);
+typedef void(__thiscall* MakeFn)(void* limits, float lo, float hi, float yaw_lo, float yaw_hi);
+
+static int turret_sites(void) {
+  DWORD i;
+  for (i = 0; i < TURRET_SITE_COUNT; i++)
+    if ((TURRET_SITES[i].size == 1 ? at8(TURRET_SITES[i].at) : at32(TURRET_SITES[i].at)) != TURRET_SITES[i].value)
+      return 0;
+  return 1;
+}
+
+// The setup, then PITCH as 0x4a674a..0x4a67d5 take YAW: degrees (default -90, 90) into the turn limits, with
+// the yaw the setup left at +0x204 / +0x208. No PITCH: nothing more.
+static void __thiscall turret_setup(BYTE* turret, void* anim, void* def) {
+  float pitch[2] = {-90.0f, 90.0f};
+  void* limits;
+  double rad;
+  ((SetupFn)TURRET_SETUP)(turret, anim, def);
+  limits = ((FindFn)READER_FIND)(def, "LIMITS");
+  if (!limits || !((Vec2Fn)READER_VEC2)(limits, "PITCH", pitch)) return;
+  rad = *(const double*)DEG_TO_RAD;
+  ((MakeFn)LIMITS_MAKE)(turret + 0x20c, (float)(pitch[0] * rad), (float)(pitch[1] * rad),
+                        *(const float*)(turret + 0x204), *(const float*)(turret + 0x208));
+}
+
+static void apply_turrets(void) {
+  DWORD at = TURRET_CALL + 1, value = (DWORD)(ULONG_PTR)turret_setup - (TURRET_CALL + 5);
+  BYTE size = 4;
+  if (!turret_sites()) {
+    log_line("turrets: no changes: the turret setup differs from Mech3.exe 1.2's", 0, NULL);
+    return;
+  }
+  if (!write_sites(&at, &value, &size, 1)) {
+    log_line("turrets: no changes: can't change the exe's page protection", 0, NULL);
+    return;
+  }
+  FlushInstructionCache(GetCurrentProcess(), NULL, 0);
+  log_line("turrets: LIMITS / PITCH in aiTurrets.zrd is read", 0, NULL);
+}
+
+static void apply(void) {
+  if (!known_exe()) {
+    log_line("no changes: not an exe it knows (each patch site differs from Mech3.exe 1.2's)", 0, NULL);
+    return;
+  }
+  apply_weapons();
+  apply_turrets();
+}
+
 BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
   (void)reserved;
   if (reason == DLL_PROCESS_ATTACH) {
@@ -456,6 +540,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
       g_dir_len = n;
       g_dir[n] = 0;
       apply();
+      flush_log();
     }
   }
   return TRUE;

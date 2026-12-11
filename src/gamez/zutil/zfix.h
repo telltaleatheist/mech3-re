@@ -69,6 +69,10 @@ struct Options {
   // Ours (BT-60, issue #24; docs/mechlab.md, Dragging a number): the mech lab's armor numbers move by dragging sideways
   // and by the mouse wheel. Off by default; mw3.cfg's labdrag=1, --lab-drag. Read with `fixed` only.
   bool lab_drag = false;
+  // Ours (BT-67; docs/vehicles.md, The turrets): a turret's LIMITS / PITCH in aiTurrets.zrd sets its up and down
+  // limits, as the weapons patch's stand-in IFORCE2.dll does for the original. Off by default (the original ignores
+  // the key); mw3.cfg's turretpitch=1, --turret-pitch. Read with `fixed` only.
+  bool turret_pitch = false;
   // Ours (W56, 2026-11-03), with `fixed`: a stick's throttle lever covers
   // reverse too (mech3::lever_throttle); mw3.cfg's throttle_reverse=0 keeps
   // the original's stop at the bottom.
@@ -112,6 +116,9 @@ inline bool mouse_vector_on() { return options().fixed && options().mouse_vector
 
 // LAB DRAG in play: on, and never on the probes' original path.
 inline bool lab_drag_on() { return options().fixed && options().lab_drag; }
+
+// TURRET PITCH in play: on, and never on the probes' original path.
+inline bool turret_pitch_on() { return options().fixed && options().turret_pitch; }
 
 // A per-frame step's share of this frame: 1 in the exe, dt * 30 with the fix
 // (exactly 1 at dt = 1/30).

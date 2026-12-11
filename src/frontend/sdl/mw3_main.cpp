@@ -276,6 +276,7 @@ struct Args {
   bool send_counts = true;  // mw3.cfg's send_counts= (ours): the install and update counts (docs/in-game-menu.md, Counts)
   int wide_menus = -1, cfg_wide_menus = -1;  // --wide-menus / --no-wide-menus, mw3.cfg's widemenus= (ours)
   int lab_drag = -1, cfg_lab_drag = -1;  // --lab-drag / --no-lab-drag, mw3.cfg's labdrag= (ours)
+  int turret_pitch = -1, cfg_turret_pitch = -1;  // --turret-pitch / --no-turret-pitch, mw3.cfg's turretpitch= (ours, BT-67)
   int mouse_vector = -1, cfg_mouse_vector = -1;  // --mouse-vector / --no-mouse-vector, mw3.cfg's mousevector= (ours)
   int precise_mouse = -1, cfg_precise_mouse = -1;  // --precise-mouse / --no-precise-mouse, mw3.cfg's precisemouse= (ours)
   int fixed_clock = -1, cfg_fixed_clock = -1;  // --fixed-clock / --no-fixed-clock, mw3.cfg's fixedclock= (ours, BT-47)
@@ -584,6 +585,8 @@ bool parse(int argc, char** argv, Args& a) {
     else if (s == "--no-mouse-vector") a.mouse_vector = 0;
     else if (s == "--lab-drag") a.lab_drag = 1;
     else if (s == "--no-lab-drag") a.lab_drag = 0;
+    else if (s == "--turret-pitch") a.turret_pitch = 1;
+    else if (s == "--no-turret-pitch") a.turret_pitch = 0;
     else if (s == "--fixed-clock") a.fixed_clock = 1;
     else if (s == "--no-fixed-clock") a.fixed_clock = 0;
     else if (s == "--no-blend") fclock::state().blend = false;
@@ -658,6 +661,8 @@ void read_config(const std::string& dir, Args& a) {
     else if (line == "mousevector=1") a.cfg_mouse_vector = 1;
     else if (line == "labdrag=0") a.cfg_lab_drag = 0;
     else if (line == "labdrag=1") a.cfg_lab_drag = 1;
+    else if (line == "turretpitch=0") a.cfg_turret_pitch = 0;
+    else if (line == "turretpitch=1") a.cfg_turret_pitch = 1;
     else if (line == "fixedclock=0") a.cfg_fixed_clock = 0;
     else if (line == "fixedclock=1") a.cfg_fixed_clock = 1;
     else if (zfix::raw_mouse_of_line(line) >= 0) a.cfg_raw_mouse = zfix::raw_mouse_of_line(line);  // the Mac's own key
@@ -1229,6 +1234,8 @@ int program(int argc, char** argv) {
   zfix::options().mouse_vector = a.mouse_vector >= 0 ? a.mouse_vector != 0 : a.cfg_mouse_vector == 1;
   // LAB DRAG (BT-60): the command line's, else mw3.cfg's labdrag=, else off.
   zfix::options().lab_drag = a.lab_drag >= 0 ? a.lab_drag != 0 : a.cfg_lab_drag == 1;
+  // TURRET PITCH (BT-67): the command line's, else mw3.cfg's turretpitch=, else off.
+  zfix::options().turret_pitch = a.turret_pitch >= 0 ? a.turret_pitch != 0 : a.cfg_turret_pitch == 1;
   // The fixed game clock (BT-47, docs/fixed-clock.md): the command line's, else mw3.cfg's fixedclock=, else on
   // (BT-50); MW3_CLOCK_DEFAULT=0 (the tests' main sets it) makes that last off.
   const char* clock_default = std::getenv("MW3_CLOCK_DEFAULT");

@@ -1369,6 +1369,7 @@ turn); on its node (0x4a6230: 0x4d6c90, zEntity's list 0x5a7f50), the setup.
 | `IS_IDLE` | +0x27c |
 | `SOUNDS` / `FIRE` | the fire sound (0x56f6f0) |
 | `LIMITS` / `YAW` | degrees (default -360, 360) into +0x204 / +0x208 radians and the limits rebuilt with them |
+| `LIMITS` / `PITCH` | not read by the exe; ours (BT-67, below): degrees (default -90, 90), the limits rebuilt with them as the pitch |
 | `BBOX` | the healthy node's box collision flag (0x4eb750; 1 without it) |
 | `WEAPON` | `NAME` (one name: zWeapon's definition 0x581ed0), `AMMO`, `DETECTION_RANGE` (else the weapon's +0x1c), `FIRE_LIMITS` (two values' bits: a burst's length and the pause after it), `FIRE_RATE` |
 | `AMS_RANGE` | an AMS (0x4b3ab0: range, period 0, 100 rounds), +0x138 set |
@@ -1398,6 +1399,27 @@ vtable 0x5c8310); under pi 0x4a4580, under 2 pi 0x4a4800 (both over
 TurretLimits). A new kind is built over the old one in place (the old one's
 destructor runs, nothing is freed). Only triturret has a yaw (-30..30:
 narrow). Their within / clamp are the aim's (4c2).
+
+**PITCH, ours (BT-67).** The exe gives every turret the pitch -1.570796..1.570796 (0x4a5f46, and again in YAW's
+path, the pushes at 0x4a67c5 / 0x4a67d0) and reads no key for it. `LIMITS` / `PITCH` low high, in degrees, sets
+it, read as YAW is (0x4a674a..0x4a67d5): 0x5569e0 finds `LIMITS` in the definition (fastcall: ECX the node, EDX the
+key; the item after it, nested lists searched depth first, capitals exact), 0x5570d0 reads two numbers from the key
+inside it (fastcall, the out array on the stack, `ret 4`; false without two items; an item that isn't a number
+keeps its default, here -90 / 90), each times the double [0x5c8860] (0.01745329251994) and rounded to a float,
+then 0x4a4b30 on +0x20c (thiscall; pitch low, pitch high, yaw low, yaw high; `ret 0x10`) with the yaw the setup
+left at +0x204 / +0x208 (YAW's, else the constructor's -2 pi..2 pi). Without the key nothing changes. The limits'
+within compares the direction's y with the two sines, so a target outside is refused as any other: the turret
+keeps its facing and holds fire. An angle past -90 or 90 folds back (its sine), and a low above the high refuses
+every direction. Two routes read it, so one `aiTurrets.zrd` behaves the same in both:
+
+- **The original:** the weapons patch's stand-in IFORCE2.dll (tools/weapon-patch/proxy) redirects the
+  constructor's call to the setup (`4a5fa1: e8 ca 02 00 00`, thiscall, `ret 8` at 0x4a6bd4, its only caller) to
+  its own: the setup, then PITCH as above through the exe's own functions. It checks 30 bytes and dwords first
+  (the call, the setup's exception handler push and `ret 8`, YAW's keys, offsets and call, the reader's and the
+  limits' entries and returns, the double) and leaves the turrets alone on any other exe.
+- **This rebuild:** `upgrades::turret_pitch` (src/upgrades/mods/turret_pitch.cpp) after YAW in `Turret::setup`,
+  behind TURRET PITCH (`zfix::turret_pitch_on()`: mw3.cfg `turretpitch=1`, `--turret-pitch`; off by default and on
+  the probes' path). `upgrade_turret_pitch_sets_the_limits` (mw3tests); the stand-in's in test_proxy.py.
 
 **Damage and death.** The callback 0x4a7940 hands a hit to 0x4a7530: the
 health fraction loses damage / HEALTH, the attacker's object (0x581e40,

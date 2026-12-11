@@ -1703,6 +1703,72 @@ TEST(fix_turret_turns_by_time) {
   set_turret_hooks(nullptr);
 }
 
+// Ours (BT-67, upgrades/mods/turret_pitch.h): LIMITS / PITCH sets a turret's up and down limits with TURRET PITCH
+// on, read as the setup reads YAW and as the stand-in IFORCE2.dll reads it for the original; off, or on the probes'
+// path, the key is ignored as the original ignores it.
+TEST(upgrade_turret_pitch_sets_the_limits) {
+  using namespace mech3::tur;
+  struct Hooks : TurretHooks {} hooks;
+  set_turret_hooks(&hooks);
+  const bool saved = zfix::options().turret_pitch, saved_fixed = zfix::options().fixed;
+  auto deg = [](double d) {
+    const uint64_t bits = 0x3f91df46a2529983ull;  // [0x005c8860]
+    double k;
+    std::memcpy(&k, &bits, 8);
+    return static_cast<float>(d * k);
+  };
+  auto same = [](const TurnLimits& a, const TurnLimits& b) {
+    return a.kind == b.kind && std::memcmp(&a.lo_sin, &b.lo_sin, sizeof(float) * 10) == 0;
+  };
+  auto made = [](float lo, float hi, float ylo, float yhi) {
+    TurnLimits l;
+    l.make(lo, hi, ylo, yhi);
+    return l;
+  };
+  auto limits_of = [&](const char* json, float* yaw = nullptr) {
+    std::string why;
+    TurnLimits out;
+    zrdr::Node* def = zrdr::parse_json(json, &why);
+    EXPECT(def != nullptr);
+    if (!def) return out;
+    Turret* t = new Turret(0x100, 0, 0, def);
+    out = t->limits;
+    if (yaw) yaw[0] = t->yaw_lo, yaw[1] = t->yaw_hi;
+    delete t;
+    zrdr::free_node(def);
+    return out;
+  };
+  float yaw[2] = {};
+  const TurnLimits plain = limits_of("[\"HEALTH\", [20.0]]");
+  const TurnLimits yaw_only = limits_of("[\"LIMITS\", [\"YAW\", [-30.0, 30.0]]]", yaw);
+  const float level[3] = {0.0f, 0.1f, -0.99f}, below[3] = {0.0f, -0.5f, -0.866f}, steep[3] = {0.0f, 0.9f, -0.43f};
+  const float full = 6.2831855f;  // the constructor's yaw, 0x40c90fdb
+
+  zfix::options().turret_pitch = false;  // off: ignored
+  TurnLimits got = limits_of("[\"LIMITS\", [\"PITCH\", [0.0, 60.0]]]");
+  EXPECT(same(got, plain));
+  EXPECT(got.within(below));
+  zfix::options().turret_pitch = true;
+  zfix::options().fixed = false;  // the probes' path: ignored
+  EXPECT(same(limits_of("[\"LIMITS\", [\"PITCH\", [0.0, 60.0]]]"), plain));
+  zfix::options().fixed = true;
+
+  got = limits_of("[\"HEALTH\", [20.0], \"LIMITS\", [\"PITCH\", [0.0, 60.0]]]");
+  EXPECT(same(got, made(deg(0.0), deg(60.0), -full, full)) && got.kind == LimitKind::Full);
+  EXPECT(!got.within(below) && got.within(level) && !got.within(steep));
+  // Whole numbers read the same; YAW kept; a word keeps the default -90; one value, or PITCH outside LIMITS: ignored.
+  EXPECT(same(limits_of("[\"LIMITS\", [\"PITCH\", [0, 60]]]"), made(deg(0.0), deg(60.0), -full, full)));
+  got = limits_of("[\"LIMITS\", [\"YAW\", [-30.0, 30.0], \"PITCH\", [-10.0, 45.0]]]");
+  EXPECT(same(got, made(deg(-10.0), deg(45.0), yaw[0], yaw[1])) && got.kind == LimitKind::Narrow);
+  EXPECT(same(limits_of("[\"LIMITS\", [\"PITCH\", [\"low\", 60.0]]]"), made(deg(-90.0), deg(60.0), -full, full)));
+  EXPECT(same(limits_of("[\"LIMITS\", [\"PITCH\", [10.0]]]"), plain));
+  EXPECT(same(limits_of("[\"PITCH\", [0.0, 60.0], \"LIMITS\", [\"YAW\", [-30.0, 30.0]]]"), yaw_only));
+
+  zfix::options().turret_pitch = saved;
+  zfix::options().fixed = saved_fixed;
+  set_turret_hooks(nullptr);
+}
+
 // FIX (A), playtest W9: the lab's skin swap (0x0044fd90) locks and unlocks
 // the 3D inside the screen's own lock. The port's layer goes over the frame
 // at the unlock, so the inner unlock ending the lock lost the 2D drawn after

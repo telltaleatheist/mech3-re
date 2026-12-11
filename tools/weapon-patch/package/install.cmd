@@ -42,8 +42,8 @@ goto :done
 echo   weapon-rows.txt was already there, so it was kept as it is.
 :done
 echo.
-echo Start the game the way you always do. Each start writes one line to weapon-patch.log
-echo in the game folder, saying how many weapons it added or why it added none.
+echo Start the game the way you always do. Each start writes two lines to weapon-patch.log
+echo in the game folder: how many weapons it added or why it added none, and the turrets' PITCH.
 echo To undo this, use restore.cmd.
 echo.
 pause

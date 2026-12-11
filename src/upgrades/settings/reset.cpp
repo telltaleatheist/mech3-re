@@ -96,7 +96,7 @@ bool options_and_controls(mech3::Engine& e, std::string* why) {
 
 const std::vector<std::string>& config_keys() {
   static const std::vector<std::string> k = [] {
-    std::vector<std::string> v = {"bugfixes", "widemenus", "precisemouse", "mousevector", "labdrag", zfix::raw_mouse_key(false), zfix::raw_mouse_key(true),
+    std::vector<std::string> v = {"bugfixes", "widemenus", "precisemouse", "mousevector", "labdrag", "turretpitch", zfix::raw_mouse_key(false), zfix::raw_mouse_key(true),
                                   rumble::kKey, "throttle_reverse", "joystick", "joystick_axes", "windowed"};
     for (const Switch& s : switches()) v.push_back(std::string("upgrade_") + s.key);
     return v;
@@ -110,6 +110,7 @@ void config_defaults() {
   zfix::options().precise_mouse = false;
   zfix::options().mouse_vector = false;
   zfix::options().lab_drag = false;
+  zfix::options().turret_pitch = false;
   zfix::options().raw_mouse = zfix::kRawMouseDefault;
   rumble::set(rumble::kDefault);
   zfix::options().throttle_reverse = true;

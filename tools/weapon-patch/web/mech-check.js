@@ -1783,6 +1783,85 @@
     }
   };
 
+  // aiTurrets.zrd as the turret loader (0x4a76b0) walks TURRET's name and definition pairs, and each definition's
+  // LIMITS as the setup (0x4a6270) and the weapons patch's stand-in read it: YAW, and PITCH, which only the stand-in and
+  // the rebuild's TURRET PITCH read (docs/vehicles.md, The turrets).
+  function Turrets(file, out) {
+    this.file = file; this.name = 'turrets'; this.out = out;
+  }
+  Turrets.prototype.say = Mech.prototype.say;
+
+  Turrets.prototype.check = function (rootNode) {
+    var found = rootNode.kind === 'list' ? gameFind(rootNode, 'TURRET') : null;
+    if (!found || found[1] === null || found[1].kind !== 'list') {
+      this.say('T0', rootNode.line, null,  // rule:T0
+        'aiTurrets.zrd holds TURRET, then a ( ) list of each turret\'s name and its ( ) list. This file has none, so ' +
+        'the game makes no turrets from it.');
+      return 0;
+    }
+    var v = found[1].value, n = 0;
+    for (var i = 0; i < v.length - 1; i += 2) {
+      if (v[i].kind === 'str' && v[i + 1].kind === 'list') {
+        this.entry(v[i].value, v[i + 1]);
+        n += 1;
+      }
+    }
+    return n;
+  };
+
+  Turrets.prototype.entry = function (where, d) {
+    var lim = gameFind(d, 'LIMITS'), self = this;
+    if (!lim || lim[1] === null || lim[1].kind !== 'list') return;
+    pairsOf(lim[1], 0).forEach(function (p) {
+      if (p[0].value !== 'YAW' && p[0].value !== 'PITCH') {
+        self.say('T4', p[0].line, where,  // rule:T4
+          where + ': LIMITS holds YAW and PITCH, so the game ignores ' + p[0].value + '. Names must match exactly, ' +
+          'capitals too.', 'warning');
+      }
+    });
+    var pitch = gameFind(lim[1], 'PITCH');
+    if (pitch) this.pitch(where, pitch[0], pitch[1]);
+  };
+
+  Turrets.prototype.pitch = function (where, key, v) {
+    var lead = where + ': LIMITS PITCH';
+    if (v === null || v.kind !== 'list' || v.value.length < 2) {
+      this.say('T1', key.line, where,  // rule:T1
+        lead + ' takes a ( ) list of two numbers, low and high, in degrees. This isn\'t one, so it is ignored and the ' +
+        'turret aims from straight down to straight up.');
+      return;
+    }
+    var lo = v.value[0], hi = v.value[1], bad = false, self = this;
+    [[lo, '-90'], [hi, '90']].forEach(function (x) {
+      if (x[0].kind !== 'num') {
+        self.say('T1', x[0].line, where,  // rule:T1
+          lead + ': ' + describe(x[0]) + ' is where a number goes, so ' + x[1] + ' is read in its place.');
+        bad = true;
+      }
+    });
+    if (v.value.length > 2) {
+      this.say('T1', v.value[2].line, where,  // rule:T1
+        lead + ' takes two numbers, low and high; the rest are ignored.', 'warning');
+    }
+    if (bad) return;
+    [lo, hi].forEach(function (node) {
+      var x = Number(node.value);
+      if (!(x >= -90 && x <= 90)) {
+        self.say('T3', node.line, where,  // rule:T3
+          lead + ': ' + node.value + ' is outside -90 to 90. The limit is taken as the angle\'s sine, so past ' +
+          'straight up or down it turns back on itself. Write an angle from -90 (down) to 90 (up).');
+      }
+    });
+    if (Number(lo.value) > Number(hi.value)) {
+      this.say('T2', lo.line, where,  // rule:T2
+        lead + ': the low limit, ' + lo.value + ', is above the high one, ' + hi.value + ', so no direction is ' +
+        'between them and the turret never fires. Write the lower angle first.');
+    }
+    this.say('T5', key.line, where,  // rule:T5
+      where + ': the original game ignores PITCH. It works with the weapons patch\'s stand-in IFORCE2.dll, and in ' +
+      'this rebuild with turretpitch=1 in mw3.cfg.', 'note');
+  };
+
   var SPACE = /^[ \t\n\r\v\f]+/;
 
   function tokens(line) {  // 0x595850: '#' ends the line; split on comma, space, tab; a comma after a space: ''
@@ -1924,6 +2003,7 @@
     var base = baseOf(file).toLowerCase(), kinds = ['targets', 'aiv', 'detail', 'interp'];
     if (modelName(file)) return 'model';
     if (base.indexOf('sounds') === 0) return 'sounds';
+    if (base.indexOf('aiturrets') === 0 && /\.json$/.test(base)) return 'turrets';
     for (var i = 0; i < kinds.length; i++) {
       if (base.indexOf(kinds[i]) === 0 && /\.json$/.test(base)) return kinds[i];
     }
@@ -2011,8 +2091,8 @@
     if (rowsText !== null && rowsText !== undefined) {
       W.checkRows(rowsText, out).forEach(function (row) { weapons[row.name.toLowerCase()] = true; });
     }
-    var summary = { mechs: 0, loadouts: 0, weapons: 0, models: 0, sets: 0, sounds: 0, groups: 0, targets: 0,
-      vehicles: 0, orders: 0, settings: 0, scripts: 0, messages: 0 };
+    var summary = { mechs: 0, loadouts: 0, weapons: 0, models: 0, sets: 0, sounds: 0, groups: 0, turrets: 0,
+      targets: 0, vehicles: 0, orders: 0, settings: 0, scripts: 0, messages: 0 };
     var mechs = new Map(), models = new Map(), anims = null, regions = new Map();
     Object.keys(files).sort().forEach(function (file) {
       var kind = readerKind(file);
@@ -2033,6 +2113,19 @@
       if (kind === 'meta' || kind === 'region' || kind === 'skip') return;
       if (kind === 'interp') {
         summary.scripts += new Scripts(file, out).check(files[file]);
+        return;
+      }
+      if (kind === 'turrets') {
+        var turretsRoot;
+        try {
+          turretsRoot = W.parseJson(files[file]);
+        } catch (e) {
+          if (!(e instanceof W.JsonError)) throw e;
+          problem(out, 'T0', file, e.line, null,  // rule:T0
+            'This isn\'t valid JSON at line ' + e.line + ', column ' + e.column + ': ' + e.what + '.');
+          return;
+        }
+        summary.turrets += new Turrets(file, out).check(turretsRoot);
         return;
       }
       if (own(MISSION_FILES, kind)) {
@@ -2352,8 +2445,8 @@
       if (warnings) head.push(warnings + ' ' + plural(warnings, 'warning', 'warnings'));
       sum.appendChild(el('strong', 'display', head.length ? head.join(', ') : 'No problems found'));
       var parts = [];
-      ['mechs', 'loadouts', 'weapons', 'models', 'sets', 'sounds', 'groups', 'targets', 'vehicles', 'orders', 'settings',
-        'scripts', 'messages'].forEach(function (k) {
+      ['mechs', 'loadouts', 'weapons', 'models', 'sets', 'sounds', 'groups', 'turrets', 'targets', 'vehicles', 'orders',
+        'settings', 'scripts', 'messages'].forEach(function (k) {
         var what = k === 'messages' ? ['message name', 'message names'] : [k.slice(0, -1), k];
         if (r.summary[k]) parts.push(r.summary[k] + ' ' + plural(r.summary[k], what[0], what[1]));
       });
