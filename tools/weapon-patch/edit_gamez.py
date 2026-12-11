@@ -18,6 +18,9 @@ test_gamez_edit.py):
     bigger_mg_bullets  the machine gun's tracer model replaced by a thin streak (mac_trc.flt's "tracer" from
                   ultra_trc.flt's "a").
 
+The list starts with which of the game's worlds it was given (recognize, world_line; the table WORLDS is read from
+web/gamez-edit.js), so an edit isn't put back in the wrong world's folder.
+
 Each operation checks everything first and changes nothing when it refuses (EditError, in plain words). The free
 chain of node slots is kept right when nodes are appended (docs/gamez.md, Adding nodes). Standard library only.
 """
@@ -33,6 +36,17 @@ import check_gamez
 
 TABLE = check_gamez.TABLE
 FILES = check_gamez.FILES
+HERE = Path(__file__).resolve().parent
+
+
+def load_worlds():
+    """The game's worlds, from the table between /*WORLDS*/ and /*END*/ in web/gamez-edit.js."""
+    js = (HERE / 'web' / 'gamez-edit.js').read_text()
+    start = js.index('/*WORLDS*/') + len('/*WORLDS*/')
+    return json.loads(js[start:js.index('/*END*/', start)])
+
+
+WORLDS = load_worlds()
 COPYABLE = ('Object3d', 'Lod')  # node classes whose data names no other node
 STREAK = {'verts': [(0.0, 0.0, 0.0), (0.1, 0.0, -1.6), (-0.1, 0.0, -1.6), (0.0, -0.1, -1.6), (0.0, 0.1, -1.6)],
           'mid_z': -0.8, 'diag': 0.83}
@@ -487,6 +501,31 @@ def weapon_look(world, weapons, weapon, new_name=None, texture_name=None, only=N
             'notes': []}
 
 
+# ---- which world it is ----
+
+def name_at(items, i):
+    x = items[i] if i < len(items) else None
+    return x['name'] if isinstance(x, dict) and isinstance(x.get('name'), str) else None
+
+
+def recognize(world):
+    """The world's folder name ('c4'), or None when it matches none of the game's worlds (or several). By what edits
+    leave alone: the first texture names and a few nodes by number (edits only add at the end), and at least the stock
+    counts."""
+    found = [k for k, w in WORLDS.items()
+             if len(world['textures']) >= w['textures'] and len(world['nodes']) >= w['nodes']
+             and all(name_at(world['textures'], i) == t for i, t in enumerate(w['first_textures']))
+             and all(name_at(world['nodes'], int(i)) == n for i, n in w['named_nodes'].items())]
+    return found[0] if len(found) == 1 else None
+
+
+def world_line(known):
+    if known:
+        return f"This is {known}'s gamez (stock or edited from it). Put the result back in the {known} folder."
+    return (f"World not recognized: this gamez matches none of the game's worlds ({', '.join(WORLDS)}). Put the "
+            'result back in the folder you took it from.')
+
+
 # ---- the files ----
 
 def world_from_files(files):
@@ -526,9 +565,11 @@ def main(argv=None):
 
     def node_arg(v):
         return int(v) if re.fullmatch(r'[0-9]+', v) else v
+    line = None
     try:
         files = check_gamez.read_files(args.gamez)
         world = world_from_files(files)
+        line = world_line(recognize(world))
         if args.op == 'look':
             weapons = check_gamez.parse(args.weapons.read_text(encoding='utf-8-sig'))
             report = weapon_look(world, weapons, args.weapon, args.name, args.texture, args.only)
@@ -539,6 +580,8 @@ def main(argv=None):
         else:
             report = bigger_mg_bullets(world)
     except EditError as e:
+        if line:
+            print(line, file=sys.stderr)
         print(f'refused: {e.what}', file=sys.stderr)
         for c in e.choices or []:
             print(f'  node {c[0]}  {c[1]}  (model {c[2]})', file=sys.stderr)
@@ -546,6 +589,7 @@ def main(argv=None):
     except (OSError, zipfile.BadZipFile, check_gamez.JsonError) as e:
         print(f'refused: {e}', file=sys.stderr)
         return 2
+    report['world'] = line
     out = world_to_files(world)
     locate(report, out)
     with zipfile.ZipFile(args.out, 'w', zipfile.ZIP_DEFLATED) as z:
@@ -615,6 +659,8 @@ def report_text(report):
         if c['file'] not in order:
             order.append(c['file'])
     parts = ['What was changed, where and why', '']
+    if report.get('world'):
+        parts += [report['world'], '']
     for f in order:
         parts.append(f'== {f} ==')
         parts += [change_text(c) + '\n' for c in report['changes'] if c['file'] == f]

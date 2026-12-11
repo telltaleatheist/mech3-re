@@ -41,7 +41,8 @@ get_header();
   <h2 class="display" id="edit">Edit a world's models (own texture, copied weapons, bigger bullets)</h2>
   <p>Drop in a world's gamez.zbd and pick what you want done, by weapon or node name: no hunting through
     nodes.json and models.json. You get the edited gamez.zbd back,
-    and a list of everything that was changed, where, and why. (If you use unzbd and rezbd, the JSON files go in and out too.)</p>
+    and a list of everything that was changed, where, and why. It says which of the game's worlds the gamez is from, and names the
+    download after it (c4gamez.zbd for c4's): rename it to gamez.zbd when you put it back in that world's folder. (If you use unzbd and rezbd, the JSON files go in and out too.)</p>
   <div id="gamez-edit"><p>This tool needs JavaScript.</p></div>
   <details class="ge-how">
     <summary>How this works, and what a new texture name needs</summary>

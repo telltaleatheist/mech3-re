@@ -12,6 +12,22 @@
                  midZ: -0.8, diag: 0.83 };
   var Check = (typeof require !== 'undefined' && typeof module !== 'undefined') ? require('./gamez-check.js') : root.GamezCheck;
   var TABLE = Check.TABLE;
+  // The game's worlds (MW3 1.2's zbd/<world>/gamez.zbd), told apart by what edits leave alone: the first texture names
+  // and a few nodes by number (edits only add at the end), and at least the stock counts. edit_gamez.py reads this table.
+  var WORLDS = /*WORLDS*/{
+    "c1": {"textures": 553, "first_textures": ["rockblok.tif", "shadow.tif", "txwall09d.tif", "fish_boat05.tif"],
+           "nodes": 9560, "named_nodes": {"4": "db", "5": "bchwal", "6": "bcwal01", "7": "bwg01"}},
+    "c2": {"textures": 619, "first_textures": ["deck04.tif", "deck07.tif", "supp02.tif", "supp03.tif"],
+           "nodes": 6065, "named_nodes": {"4": "cpit", "5": "l21", "6": "g109", "7": "m_tread01"}},
+    "c3": {"textures": 555, "first_textures": ["c1hedge01.tif", "c1hedge02.tif", "thedude03.tif", "thedude04.tif"],
+           "nodes": 8375, "named_nodes": {"4": "the_dude5005", "5": "g146", "6": "lthigh", "7": "g127"}},
+    "c4": {"textures": 499, "first_textures": ["thedude03.tif", "thedude04.tif", "thedude07.tif", "thedude06.tif"],
+           "nodes": 7963, "named_nodes": {"4": "dbase", "5": "cspan01", "6": "healthy", "7": "destroy"}},
+    "c4b": {"textures": 403, "first_textures": ["northlite01.tif", "warehse16.tif", "shadow.tif", "bchall03.tif"],
+            "nodes": 2898, "named_nodes": {"4": "dummy", "5": "fire_dummy05.flt", "6": "xplflare2.flt", "7": "tracer"}},
+    "t1": {"textures": 344, "first_textures": ["c5strt12.tif", "c5strt15.tif", "c5strt17.tif", "c5strt04.tif"],
+           "nodes": 1869, "named_nodes": {"4": "display", "5": "dummy", "6": "jumpy.flt", "7": "ltoe01"}}
+  }/*END*/;
 
   function EditError(what, choices) { this.what = what; this.choices = choices || null; this.message = what; }
   EditError.prototype = Object.create(Error.prototype);
@@ -472,6 +488,29 @@
     return { changes: copied.changes.concat(tex.changes, [hint]), made: copied.made.concat(tex.made), notes: [] };
   }
 
+  // ---- which world it is ----
+
+  function nameAt(list, i) {
+    var x = i < list.length ? list[i] : null;
+    return x !== null && typeof x === 'object' && typeof x.name === 'string' ? x.name : null;
+  }
+
+  function recognize(world) {  // the world's folder name ('c4'), or null when it matches none of them (or several)
+    var found = Object.keys(WORLDS).filter(function (k) {
+      var w = WORLDS[k];
+      return world.textures.length >= w.textures && world.nodes.length >= w.nodes &&
+        w.first_textures.every(function (t, i) { return nameAt(world.textures, i) === t; }) &&
+        Object.keys(w.named_nodes).every(function (i) { return nameAt(world.nodes, parseInt(i, 10)) === w.named_nodes[i]; });
+    });
+    return found.length === 1 ? found[0] : null;
+  }
+
+  function worldLine(known) {
+    if (known) return 'This is ' + known + '\'s gamez (stock or edited from it). Put the result back in the ' + known + ' folder.';
+    return 'World not recognized: this gamez matches none of the game\'s worlds (' + Object.keys(WORLDS).join(', ') +
+      '). Put the result back in the folder you took it from.';
+  }
+
   // ---- the files ----
 
   function worldFromFiles(files) {  // the five parsed files from file texts (a name to its text)
@@ -548,6 +587,7 @@
     var order = [];
     report.changes.forEach(function (c) { if (!has(order, c.file)) order.push(c.file); });
     var parts = ['What was changed, where and why', ''];
+    if (report.world) parts.push(report.world, '');
     order.forEach(function (f) {
       parts.push('== ' + f + ' ==');
       report.changes.forEach(function (c) { if (c.file === f) parts.push(changeText(c) + '\n'); });
@@ -599,7 +639,7 @@
   var api = { EditError: EditError, ownTexture: ownTexture, copyNode: copyNode, biggerMgBullets: biggerMgBullets,
               weaponLook: weaponLook, flyoutModels: flyoutModels, worldFromFiles: worldFromFiles,
               worldToFiles: worldToFiles, makeZip: makeZip, locate: locate, reportText: reportText, changeText: changeText,
-              resolveNode: resolveNode, FILES: FILES };
+              resolveNode: resolveNode, recognize: recognize, worldLine: worldLine, WORLDS: WORLDS, FILES: FILES };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   root.GamezEdit = api;
   if (typeof document === 'undefined') return;
@@ -647,7 +687,7 @@
   }
 
   function start(box) {
-    var entries = [], files = {}, world = null, weapons = null, changes = [], busy = 0, said = '', lastOp = 'look', fromZbd = false;
+    var entries = [], files = {}, world = null, known = null, weapons = null, changes = [], busy = 0, said = '', lastOp = 'look', fromZbd = false;
     box.classList.add('wcheck');
     box.textContent = '';
     var input = el('input');
@@ -703,11 +743,11 @@
 
     function reset() {  // parse the files again: the world as given, no edits
       files = Check.classify(entries);
-      world = null; weapons = null; changes = [];
+      world = null; known = null; weapons = null; changes = [];
       if (!entries.length) fromZbd = false;
       var have = FILES.every(function (f) { return f in files; });
       if (have) {
-        try { world = worldFromFiles(files); } catch (e) {
+        try { world = worldFromFiles(files); known = recognize(world); } catch (e) {
           said = 'These aren\'t valid JSON: ' + (e.message || e) + ' Use the check above to find where.';
         }
       }
@@ -730,6 +770,7 @@
           'Give it the five files of one world (metadata, textures, materials, models and nodes) to choose an edit.'));
         return;
       }
+      work.appendChild(el('p', 'wc-p ge-world', worldLine(known)));
       var form = el('div', 'ge-form');
       work.appendChild(form);
       buildForm(form);
@@ -862,9 +903,10 @@
 
     function showResult(out) {
       if (!changes.length) return;
-      var texts = worldToFiles(world), all = { changes: changes, notes: [] };
+      var texts = worldToFiles(world), all = { changes: changes, notes: [], world: worldLine(known) };
       locate(all, texts);
       out.appendChild(el('h3', 'display', 'What was changed, where and why'));
+      out.appendChild(el('p', 'wc-p ge-world', all.world));
       var order = [];
       changes.forEach(function (c) { if (order.indexOf(c.file) < 0) order.push(c.file); });
       order.forEach(function (f) {
@@ -911,15 +953,17 @@
       var dlZbd = button('Download the edited gamez.zbd', function () {
         note.textContent = 'Writing gamez.zbd…';
         zbd().then(function (z) {
-          download('gamez.zbd', z.pack(texts), 'application/octet-stream');
-          note.textContent = 'Put it in the world\'s folder in the game (keep the original, renamed, to go back).';
+          download((known || '') + 'gamez.zbd', z.pack(texts), 'application/octet-stream');
+          note.textContent = known ? 'Saved as ' + known + 'gamez.zbd, so you can see which world it is: rename it to gamez.zbd and put it in the ' +
+            known + ' folder in the game (keep the original, renamed, to go back).' :
+            'Put it in the world\'s folder in the game (keep the original, renamed, to go back).';
         }).then(null, function (e) { note.textContent = 'Couldn\'t write gamez.zbd: ' + (e.message || e); });
       });
       var dlTxt = button('Download what-was-changed.txt', function () {
         download('what-was-changed.txt', reportText(all), 'text/plain');
       });
       var dl = button('Download the edited JSON files (zip for rezbd)', function () {
-        download('gamez-edited.zip', makeZip(FILES.map(function (f) { return [f, texts[f]]; }).concat([['what-was-changed.txt', reportText(all)]])), 'application/zip');
+        download((known || '') + 'gamez-edited.zip', makeZip(FILES.map(function (f) { return [f, texts[f]]; }).concat([['what-was-changed.txt', reportText(all)]])), 'application/zip');
       });
       var again = el('button', 'wc-btn', 'Start over');
       again.type = 'button';
@@ -931,7 +975,7 @@
       bar.appendChild(again);
       out.appendChild(bar);
       out.appendChild(note);
-      out.appendChild(el('p', 'wc-hint', 'Do this once for each world you give the edit to: each world has its own gamez.zbd, and the weapon model\'s name has to exist in every world a mission of yours plays in. The zip of JSON files is for people who use unzbd and rezbd (rezbd mw gamez gamez-edited.zip gamez.zbd); it also holds what-was-changed.txt, the list above.'));
+      out.appendChild(el('p', 'wc-hint', 'Do this once for each world you give the edit to: each world has its own gamez.zbd, and the weapon model\'s name has to exist in every world a mission of yours plays in. The zip of JSON files is for people who use unzbd and rezbd (rezbd mw gamez ' + (known || '') + 'gamez-edited.zip gamez.zbd); it also holds what-was-changed.txt, the list above.'));
     }
 
     render();

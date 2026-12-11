@@ -6,10 +6,14 @@ result. Then each guarded step is switched off, in either file, and the cases mu
 
     python3 tools/weapon-patch/test_gamez_edit.py [--no-breaks]
     python3 tools/weapon-patch/test_gamez_edit.py --stock DIR [--rezbd PROGRAM]
+    python3 tools/weapon-patch/test_gamez_edit.py --worlds [GAME] [--extra FILE=WORLD ...]
 
 --stock: DIR holds <world>-gamez.zip (unzbd's output for c1, c2, c3, c4, c4b) and weapons.zrd.json; each operation is
 run on each world by both twins and checked; with --rezbd each result is also written back by mech3ax's rezbd.
-Needs Python 3 and Node 18 or later. Without --stock no game files: every world here is made up.
+--worlds: each world's gamez.zbd under GAME/zbd (default: game/mw3-1.2 at the top of the repository; skipped when it
+isn't there), unpacked by the page's wasm, must be named as that world by both twins with the same line; --extra adds
+another gamez.zbd and the world it must be named as (FILE= for "not recognized").
+Needs Python 3 and Node 18 or later. Without --stock or --worlds no game files: every world here is made up.
 """
 import copy
 import importlib.util
@@ -252,6 +256,7 @@ def run_py(path, all_cases):
         before = copy.deepcopy(w)
         kind, got = call_py(m, w, weapons(), op)
         if kind == 'ok':
+            got['world'] = m.world_line(m.recognize(before))
             files = m.world_to_files(w)
             m.locate(got, files)
             got = {'report': got, 'world': w, 'text': m.report_text(got), 'check': check_py(files),
@@ -280,6 +285,7 @@ const out = cases.map((c) => {
     else if (c.op[0] === 'biggerMgBullets') r = E.biggerMgBullets(w);
     else r = E.weaponLook(w, c.weapons, ...a);
     delete r.map;
+    r.world = E.worldLine(E.recognize(JSON.parse(before)));
     const files = E.worldToFiles(w);
     E.locate(r, files);
     const problems = C.check(files).problems.filter((p) => p.severity !== 'note').map((p) => [p.code, p.severity, p.text]);
@@ -319,6 +325,9 @@ def judge_case(name, expect, got):
     if kind != 'ok':
         return [f'{name}: refused: {g["refused"]["what"]}']
     w = g['world']
+    if g['text'].split('\n')[2:4] != ["World not recognized: this gamez matches none of the game's worlds (c1, c2, c3, "
+                                       "c4, c4b, t1). Put the result back in the folder you took it from.", '']:
+        bad.append(f'{name}: the list doesn\'t start with the world line: {g["text"].splitlines()[:4]}')
     if g['check']:
         bad.append(f'{name}: the gamez check isn\'t quiet on the result: {g["check"][:2]}')
     n = w['nodes']
@@ -422,6 +431,140 @@ def against_zip(js=JS):
     return bad
 
 
+# ---- which world it is ----
+
+def dressed(key, change=None):
+    """A made-up world with only what the recognition reads: the table's entry for `key` (its first textures, its
+    numbered nodes and its counts), then `change` applied to it."""
+    t = load_python(PY).WORLDS[key]
+    w = {'textures': [{'name': n} for n in t['first_textures']] +
+         [{'name': f'x{i}.tif'} for i in range(t['textures'] - len(t['first_textures']))],
+         'nodes': [{'name': f'n{i}'} for i in range(t['nodes'])]}
+    for i, n in t['named_nodes'].items():
+        w['nodes'][int(i)]['name'] = n
+    if change:
+        change(w)
+    return w
+
+
+def recog_cases():
+    """(name, world builder, the world it must be taken for, or None)."""
+    def edited(w):
+        w['textures'].append({'name': 'new_tex.tif'})
+        w['nodes'] += [{'name': 'railgun.flt'}, {'name': 'beam'}]
+
+    def one_texture_short(w):
+        w['textures'].pop()
+
+    def one_node_short(w):
+        w['nodes'].pop()
+
+    def node_renamed(w):
+        w['nodes'][6]['name'] = 'other'
+
+    def texture_renamed(w):
+        w['textures'][3]['name'] = 'other.tif'
+
+    def textures_reordered(w):
+        w['textures'][0], w['textures'][1] = w['textures'][1], w['textures'][0]
+
+    out = [(f'stock {k}', lambda k=k: dressed(k), k) for k in ('c1', 'c2', 'c3', 'c4', 'c4b', 't1')]
+    out += [('c4, edited (a texture and two nodes added)', lambda: dressed('c4', edited), 'c4'),
+            ('c4b, edited', lambda: dressed('c4b', edited), 'c4b'),
+            ('c4, one texture fewer than stock', lambda: dressed('c4', one_texture_short), None),
+            ('c4, one node fewer than stock', lambda: dressed('c4', one_node_short), None),
+            ('c4, node 6 renamed', lambda: dressed('c4', node_renamed), None),
+            ('c4, its fourth texture renamed', lambda: dressed('c4', texture_renamed), None),
+            ('c4, its first two textures swapped', lambda: dressed('c4', textures_reordered), None),
+            ('the made-up world of the edit cases', world, None)]
+    return out
+
+
+RECOG_RUN = r"""
+const E = require(process.argv[1]);
+const worlds = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+process.stdout.write(JSON.stringify(worlds.map((w) => { const k = E.recognize(w); return [k, E.worldLine(k)]; })));
+"""
+
+
+def recog_py(path, worlds):
+    m = load_python(path)
+    return [[m.recognize(w), m.world_line(m.recognize(w))] for w in worlds]
+
+
+def recog_js(path, worlds):
+    r = subprocess.run(['node', '-e', RECOG_RUN, str(path)], input=json.dumps(worlds), capture_output=True, text=True,
+                       timeout=300)
+    if r.returncode:
+        raise RuntimeError(f'node failed: {r.stderr.strip()[:400]}')
+    return json.loads(r.stdout)
+
+
+def judge_recog(names, wants, py, js):
+    bad = []
+    for name, want, p, j in zip(names, wants, py, js):
+        if p != j:
+            bad.append(f'{name}: python says {p}, the page says {j}')
+        if p[0] != want:
+            bad.append(f'{name}: taken for {p[0]}, wanted {want}')
+        line = f"This is {want}'s gamez (stock or edited from it). Put the result back in the {want} folder." \
+            if want else 'World not recognized: '
+        if not p[1].startswith(line):
+            bad.append(f'{name}: the line is "{p[1]}"')
+    return bad
+
+
+def recognition(py_path=PY, js_path=JS, js_cached=None):
+    """The failures of both twins on the made-up worlds, and the page's results (to reuse when only Python changed)."""
+    rc = recog_cases()
+    worlds = [build() for _, build, _ in rc]
+    js = js_cached if js_cached is not None else recog_js(js_path, worlds)
+    return judge_recog([n for n, _, _ in rc], [k for _, _, k in rc], recog_py(py_path, worlds), js), js
+
+
+def real_worlds(game, extra):
+    """The game's worlds (and other gamez.zbd files given as FILE=WORLD), unpacked by the page's own wasm: both twins
+    must name each one as wanted and give the same line. Prints each file's line."""
+    files = [(Path(game) / 'zbd' / k / 'gamez.zbd', k) for k in load_python(PY).WORLDS]
+    files += [(Path(f), (k or None)) for f, k in (e.split('=', 1) for e in extra)]
+    m = load_python(PY)
+    bad = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for zbd, want in files:
+            if not zbd.is_file():
+                bad.append(f'{zbd}: not found')
+                continue
+            out = Path(tmp) / 'unpacked'
+            r = subprocess.run(['node', '-e', UNPACK_RUN, str(HERE / 'web'), str(zbd), str(out)], capture_output=True,
+                               text=True, timeout=600)
+            if r.returncode:
+                bad.append(f'{zbd.name}: the page couldn\'t unpack it: {r.stderr.strip()[-300:]}')
+                continue
+            page = json.loads(r.stdout)
+            w = m.world_from_files({f: (out / f).read_text(encoding='utf-8') for f in FILES})
+            got = [m.recognize(w), m.world_line(m.recognize(w))]
+            print(f'{zbd}: {got[1]}')
+            if got != page:
+                bad.append(f'{zbd}: python says {got}, the page says {page}')
+            if got[0] != want:
+                bad.append(f'{zbd}: taken for {got[0]}, wanted {want}')
+    return bad
+
+
+UNPACK_RUN = r"""
+const fs = require('fs'), path = require('path');
+const [web, zbd, out] = process.argv.slice(1);
+const Z = require(path.join(web, 'gamez-zbd.js')), E = require(path.join(web, 'gamez-edit.js'));
+Z.load(fs.readFileSync(path.join(web, 'mech3ax-gamez.wasm'))).then((z) => {
+  const files = z.unpack(new Uint8Array(fs.readFileSync(zbd)));
+  fs.mkdirSync(out, { recursive: true });
+  Z.FILES.forEach((f) => fs.writeFileSync(path.join(out, f), files[f]));
+  const k = E.recognize(E.worldFromFiles(files));
+  process.stdout.write(JSON.stringify([k, E.worldLine(k)]));
+}).catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
 # ---- breaks: each step switched off in turn (file, the text, its replacement) ----
 
 BREAKS = [
@@ -463,6 +606,16 @@ BREAKS = [
     (JS, "meta[key] = need;", ""),
     (PY, "                c['hit'] = inside[0] + 1 if inside else None", "                c['hit'] = None"),
     (JS, "c.hit = inside >= 0 ? inside + 1 : null;", "c.hit = null;"),
+    (PY, "if len(world['textures']) >= w['textures'] and", "if True and"),
+    (JS, "return world.textures.length >= w.textures &&", "return true &&"),
+    (PY, "and len(world['nodes']) >= w['nodes']", "and True"),
+    (JS, "&& world.nodes.length >= w.nodes &&", "&&"),
+    (PY, "and all(name_at(world['textures'], i) == t for i, t in enumerate(w['first_textures']))", ""),
+    (JS, "w.first_textures.every(function (t, i) { return nameAt(world.textures, i) === t; }) &&", ""),
+    (PY, "and all(name_at(world['nodes'], int(i)) == n for i, n in w['named_nodes'].items())", ""),
+    (JS, "&&\n        Object.keys(w.named_nodes).every(function (i) { return nameAt(world.nodes, parseInt(i, 10)) === w.named_nodes[i]; })", ""),
+    (PY, "        parts += [report['world'], '']\n", "        pass\n"),
+    (JS, "if (report.world) parts.push(report.world, '');", ""),
 ]
 
 
@@ -533,6 +686,18 @@ def stock(folder, rezbd):
 
 
 def main(argv):
+    if '--worlds' in argv:
+        k = argv.index('--worlds')
+        game = argv[k + 1] if k + 1 < len(argv) and not argv[k + 1].startswith('--') else str(HERE.parents[1] / 'game' / 'mw3-1.2')
+        if not (Path(game) / 'zbd').is_dir():
+            print(f'no game folder at {game}: the real worlds were skipped')
+            return 0
+        extra = [argv[i + 1] for i, a in enumerate(argv) if a == '--extra']
+        bad = real_worlds(game, extra)
+        for f in bad:
+            print('FAIL', f)
+        print('real worlds:', 'all named, python and the page agree' if not bad else f'{len(bad)} failures')
+        return 1 if bad else 0
     if '--stock' in argv:
         folder = argv[argv.index('--stock') + 1]
         rezbd = argv[argv.index('--rezbd') + 1] if '--rezbd' in argv else None
@@ -545,10 +710,12 @@ def main(argv):
         print('FAIL the made-up world isn\'t quiet:', base)
         return 1
     py, js = run_py(PY, all_cases), run_js(JS, all_cases)
-    failures = judge(all_cases, py, js) + against_zip()
+    recog_bad, recog_js_base = recognition()
+    failures = judge(all_cases, py, js) + against_zip() + recog_bad
     for f in failures:
         print('FAIL', f)
-    print(f'{len(all_cases)} cases and the zip writer: {"all pass, python and the page agree" if not failures else f"{len(failures)} failures"}')
+    print(f'{len(all_cases)} cases, {len(recog_cases())} worlds to name and the zip writer: '
+          f'{"all pass, python and the page agree" if not failures else f"{len(failures)} failures"}')
     if failures or '--no-breaks' in argv:
         return 1 if failures else 0
     missed = []
@@ -556,9 +723,10 @@ def main(argv):
         for path, old, new in BREAKS:
             copy_ = broken(path, old, new, tmp)
             if path == PY:
-                caught = judge(all_cases, run_py(copy_, all_cases), js)
+                caught = judge(all_cases, run_py(copy_, all_cases), js) + recognition(copy_, JS, recog_js_base)[0]
             else:
-                caught = judge(all_cases, py, run_js(copy_, all_cases)) + against_zip(copy_)
+                caught = judge(all_cases, py, run_js(copy_, all_cases)) + against_zip(copy_) + \
+                    recognition(copy_.parent.parent / 'edit_gamez.py', copy_)[0]
             what = f'{path.name}: {old.strip()[:60]}'
             print(f'break {what}: {"caught, " + str(len(caught)) + " failing" if caught else "MISSED"}')
             if not caught:

@@ -183,6 +183,14 @@ changed, where and why (`what-was-changed.txt`, also in the zip):
 - `copy NODE NEW_NAME`: the node and everything under it, with no parent (like the weapon nodes the game finds by name).
 - `bullets`: the machine gun's tracer, one point of light, becomes the thin streak of the autocannon's (found by name).
 
+Each run first says which of the game's worlds (c1, c2, c3, c4, c4b, t1) the gamez is from, at the top of the list:
+"This is c4's gamez (stock or edited from it). Put the result back in the c4 folder." Every world has its own node and
+model numbers, so an edit made on one world's gamez and put in another's folder crashes that world. It is told by what
+edits leave alone (the first texture names, a few nodes by number, and at least the stock counts of textures and nodes;
+the table is `WORLDS` in `web/gamez-edit.js`), not by the whole file, so an edited world is still named. One that matches
+none says "World not recognized" and is edited all the same. The page names its download after the world
+(`c4gamez.zbd`, or `gamez.zbd` when not recognized): rename it to `gamez.zbd` when you put it in the game.
+
 Nodes go at the end, so the chain of free node slots is moved past them (`docs/gamez.md`, Adding nodes: the last free slot's
 `parent_indices`, or `node_last_free` when the chain starts at the list's end), and a model's `parent_count` stays the number of
 nodes that use it. The sizes in `metadata.json` are raised when the new counts reach them. Every operation checks first and
@@ -199,8 +207,10 @@ WebAssembly (`wasm/`, `web/mech3ax-gamez.wasm`, `web/gamez-zbd.js`): nothing is 
 The page has it too (`web/gamez-edit.js`, below the world check): the operations are plain functions over the five parsed files
 with no file access, so the code is the same in both. `test_gamez_edit.py` runs both twins on made-up worlds (counts, numbers,
 the chain, shared things untouched, refusals changing nothing, the gamez check quiet on every result, the same files and list
-from both) and switches off each step in turn; `test_gamez_edit.py --stock DIR --rezbd PROGRAM` runs every operation on the stock
-worlds (from `unzbd`) and writes each result with `rezbd`.
+from both, the world each made-up world is taken for and its line) and switches off each step in turn;
+`test_gamez_edit.py --stock DIR --rezbd PROGRAM` runs every operation on the stock worlds (from `unzbd`) and writes each
+result with `rezbd`; `test_gamez_edit.py --worlds [GAME]` has both twins name each stock world's `gamez.zbd` as unpacked by the
+page's wasm (`--extra FILE=WORLD` adds an edited one).
 `test_gamez_zbd.py` holds the wasm to `unzbd` and `rezbd` on the game's own worlds (`wasm/README.md`).
 
 ### Checking a mech (dfn_<mech>.zrd)
