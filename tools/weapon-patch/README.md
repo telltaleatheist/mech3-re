@@ -212,6 +212,9 @@ from both, the world each made-up world is taken for and its line) and switches 
 result with `rezbd`; `test_gamez_edit.py --worlds [GAME]` has both twins name each stock world's `gamez.zbd` as unpacked by the
 page's wasm (`--extra FILE=WORLD` adds an edited one).
 `test_gamez_zbd.py` holds the wasm to `unzbd` and `rezbd` on the game's own worlds (`wasm/README.md`).
+`test_gamez_page.py` runs the page itself in a headless Chrome on t1, files dropped and chosen as a modder does: after
+"Start over" the page must be as a fresh one (no files, no edits) and the next download the bytes a fresh page gives,
+also when the world dropped before it already held an edit.
 
 ### Checking a mech (dfn_<mech>.zrd)
 
@@ -411,6 +414,7 @@ As of 2026-11-05:
     python tools/weapon-patch/test_gamez_check.py
     python tools/weapon-patch/test_gamez_edit.py
     python tools/weapon-patch/test_gamez_zbd.py --game GAME --unzbd P --rezbd P --weapons weapons.zrd.json
+    python tools/weapon-patch/test_gamez_page.py --game GAME
     python tools/weapon-patch/test_mech_check.py
 
 `test_weapon_check.py` needs Node and no game files: it runs `check_weapons.py` and the page's `web/weapon-check.js` on the same

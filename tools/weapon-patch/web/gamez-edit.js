@@ -708,7 +708,7 @@
     box.appendChild(work);
     box.appendChild(el('p', 'wc-private', 'Your files stay in your browser: nothing is uploaded or kept.'));
 
-    input.addEventListener('change', function () { take(Array.prototype.slice.call(input.files)); });
+    input.addEventListener('change', function () { take(Array.prototype.slice.call(input.files)); input.value = ''; });
     ['dragenter', 'dragover'].forEach(function (t) { box.addEventListener(t, function (e) { e.preventDefault(); card.classList.add('wc-over'); }); });
     ['dragleave', 'drop'].forEach(function (t) { box.addEventListener(t, function () { card.classList.remove('wc-over'); }); });
     box.addEventListener('drop', function (e) { e.preventDefault(); take(Array.prototype.slice.call(e.dataTransfer.files)); });
@@ -739,6 +739,11 @@
         busy--;
         reset();
       }, function () { busy--; said = 'Couldn\'t read those files'; render(); });
+    }
+
+    function startOver() {  // the page as it was when opened: no files, no edits
+      entries = []; said = ''; lastOp = 'look';
+      reset();
     }
 
     function reset() {  // parse the files again: the world as given, no edits
@@ -967,7 +972,7 @@
       });
       var again = el('button', 'wc-btn', 'Start over');
       again.type = 'button';
-      again.addEventListener('click', reset);
+      again.addEventListener('click', startOver);
       var bar = el('div', 'wc-bar');
       bar.appendChild(dlZbd);
       bar.appendChild(dlTxt);
