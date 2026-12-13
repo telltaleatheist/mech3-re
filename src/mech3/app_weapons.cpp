@@ -28,6 +28,7 @@
 #include "gamez/zclass/object3d.h"
 #include "gamez/zmodel/gmod_matl.h"
 #include "gamez/zmodel/gmod_hit.h"
+#include "gamez/zmodel/gmod_cull.h"
 #include "gamez/zweapon/zweapon.h"
 #include "gamez/zweapon/zwep_init.h"
 #include "mech3/app_mech.h"
@@ -573,6 +574,67 @@ int32_t program_fire_at(void* mech, const char* weapon, int32_t n, float dist) {
   }
   return fired;
 }
+
+// PROBE (not for main): FLYOUT_HEALTH set on a def as its reader sets it, and a beam's segment query (exclude
+// 0x40000, as 0x004eda00) across each of its shots in the air: whether the shot's node is crossed, and its gates.
+void probe_shootable_set(const char* weapon, float health) {
+  zwep::WeaponDef* d = zwep::find_def(weapon);
+  if (!d) return;
+  d->flags |= zwep::kFlyoutHealth;
+  d->flyout_health = health;
+  if (auto* m = static_cast<zcls::Node*>(d->flyout.model)) m->set_flags(m->flags() & ~0x10u);  // 0x004eb6d0(model, 0)
+}
+int32_t probe_shootable(const char* weapon, std::string* log, int32_t* crossed, int32_t frame) {
+  zwep::WeaponDef* d = zwep::find_def(weapon);
+  if (!d || !qworld()) return 0;
+  int32_t n = 0;
+  for (zwep::Projectile* p = d->active; p; p = p->next, ++n) {
+    auto* node = static_cast<zcls::Node*>(p->node);
+    if (!node) continue;
+    const float a[3] = {p->position.x + 6.0f, p->position.y, p->position.z};
+    const float b[3] = {p->position.x - 6.0f, p->position.y, p->position.z};
+    zcls::segment_options().exclude = 0x40000;
+    zcls::LineHits r;
+    const int res = zcls::segment_list(qworld(), a, b, &r);
+    bool hit = false;
+    std::string names;
+    for (int i = 0; res == 0 && i < r.count; ++i) {
+      if (r.hit[i].node == node) hit = true;
+      names += std::string(" ") + (r.hit[i].node ? r.hit[i].node->name() : "?");
+    }
+    *crossed += hit;
+    auto* model = node->child_count() > 0 ? node->children[0] : nullptr;
+    char line[400];
+    std::snprintf(line, sizeof line,
+                  "  f%d shot %d at (%.1f %.1f %.1f) health %.2f node %s flags %08x zone %u vis %d parents %d bc %u | model %s "
+                  "flags %08x | crossed %d hits:%s\n",
+                  frame, n, p->position.x, p->position.y, p->position.z, p->health, node->name(), node->flags(),
+                  node->raw[0x30], zmod::zone_visible(node->raw[0x30]), node->parent_count(), node->get<uint32_t>(0xbc),
+                  model ? model->name() : "-", model ? model->flags() : 0, hit ? 1 : 0, names.c_str());
+    *log += line;
+  }
+  return n;
+}
+
+// PROBE: a beam of `weapon` from `near` m in front of the mech up program_fire_at's middle line (to its spawn point
+// `dist` away), head-on into the shots coming down it. Started once; 0 when none.
+void* probe_beam_line(void* mech, const char* weapon, float dist, float near) {
+  static zwep::Vec3f3 from, dir;
+  auto* m = static_cast<Mech*>(mech);
+  zwep::WeaponDef* def = zwep::find_def(weapon);
+  if (!m || !def || !m->transform) return nullptr;
+  const float tx = m->transform[9], ty = m->transform[10] + m->height * 0.5f, tz = m->transform[11];
+  const float sy = ty + 15.0f, sz = tz + dist;  // the middle shot's spawn
+  const float f = near / dist;
+  from = {tx, ty + (sy - ty) * f, tz + (sz - tz) * f};
+  dir = {0.0f, sy - from.y, sz - from.z};
+  const float len = std::sqrt(dir.y * dir.y + dir.z * dir.z);
+  dir.y /= len, dir.z /= len;
+  zwep::Beam* b = zwep::beam_make(def, nullptr, nullptr, &from, &dir, 2);
+  if (b) zwep::beam_start(b);
+  return b;
+}
+float probe_beam_length(void* beam) { return beam ? static_cast<zwep::Beam*>(beam)->length : -1.0f; }
 
 int32_t weapons_query_flood(const float at[3], float radius, int32_t* matched) {
   zcls::LineHits r;

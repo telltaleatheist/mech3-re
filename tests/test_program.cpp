@@ -28721,6 +28721,74 @@ TEST(mission_c1m1_ams_shoots_down_incoming_missiles_headless) {
 }
 
 
+// PROBE (not for main): FLYOUT_HEALTH on c1m1's LRM10 as its reader sets it, salvos at the player, and a beam's
+// segment query across each missile in the air: is the shot's node ever crossed?
+TEST(probe_shootable_missiles_headless) {
+  if (!have_game()) return;
+  SavedMounts keep;
+  zutl::mounts() = zutl::Mounts{};
+  zutl::mount(MW3_GAME_DIR);
+  zutl::set_write_dir(temp_dir("probe_shootable"));
+  mech3::reset_states();
+  reset_process_state();
+  mech3::missions() = mech3::Missions{};
+  mech3::mech_types_forget();
+  mech3::player_controls_instance() = nullptr;
+  mech3::options() = mech3::Options{};
+  FakeWindow window;
+  FakeAlert alert;
+  FakeClock clock;
+  FakeScreen screen;
+  platform::SilentSoundOutput sound;
+  mech3::MountFiles files;
+  mech3::Platform p;
+  p.window = &window, p.alert = &alert, p.clock = &clock, p.movie_clock = &fast_movie_clock(), p.screen = &screen, p.sound = &sound, p.files = &files;
+  int core = 0, fired = 0, frames_in_air = 0, crossed = 0;
+  void* beam = nullptr;
+  std::string log;
+  {
+    mech3::GameEngine engine(p, "mech3.exe -nofmv");
+    engine.quiet = true;
+    mech3::Mech3App app(&engine);
+    mech3::set_app(&app);
+    EXPECT(app.init_instance());
+    mech3::GameEngine::Launch l;  // c1m1
+    engine.set_launch(l);
+    app.post_intro_ = &mech3::states().load;
+    engine.on_present = [&](int) {
+      if (app.current() != &mech3::states().core) return;
+      ++core;
+      void* player = mech3::mech_mission_player();
+      const char* beam_w = std::getenv("PROBE_BEAM");  // e.g. PulseLaser_Medium; none: no beam
+      const float hp = std::getenv("PROBE_HP") ? static_cast<float>(std::atof(std::getenv("PROBE_HP"))) : 1.0f;
+      if (core == 30) mech3::probe_shootable_set("LRM10", hp);
+      if (core == 40 || core == 100) fired += mech3::program_fire_at(player, "LRM10", 5, 400.0f);
+      if (core == 41 && beam_w) beam = mech3::probe_beam_line(player, beam_w, 400.0f, 20.0f);
+      if (core > 40 && core <= 200) {
+        std::string one;
+        frames_in_air += mech3::probe_shootable("LRM10", &one, &crossed, core);
+        char bl[64];
+        std::snprintf(bl, sizeof bl, "  f%d beam length %.1f\n", core, mech3::probe_beam_length(beam));
+        if (core <= 46 || core % 5 == 0) log += bl + one;
+      }
+    };
+    CountingPump pump;
+    pump.limit = 100000;
+    pump.stop = [&] { return core >= 200; };
+    app.run(pump);
+    mech3::missions().cleanup(false);
+    app.stop_game();
+    app.exit_instance();
+    mech3::set_app(nullptr);
+  }
+  zrdr::close_archives(true);
+  mech3::reset_states();
+  reset_process_state();
+  mech3::options() = mech3::Options{};
+  std::printf("%s  fired %d, %d missile-frames in the air, crossed %d\n", log.c_str(), fired, frames_in_air, crossed);
+  EXPECT(fired == 10);
+}
+
 // Playtest W21: "some of the HUD items are missing" at 16:9 after the
 // options' RESOLUTION mid-mission: the weapon names, the speed gauge's ticks
 // and numbers, everything past x 640 of the 853x480 canvas. The mode switch

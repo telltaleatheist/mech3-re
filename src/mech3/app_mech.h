@@ -299,6 +299,10 @@ bool mech_group_reloading(void* mech, int32_t group);
 bool program_mech_ams(void* mech, int32_t* fitted, bool* on, int32_t* rounds);
 void program_mech_ams_set(void* mech, bool on);
 int32_t program_fire_at(void* mech, const char* weapon, int32_t n, float dist);
+void probe_shootable_set(const char* weapon, float health);  // PROBE
+int32_t probe_shootable(const char* weapon, std::string* log, int32_t* crossed, int32_t frame);  // PROBE
+void* probe_beam_line(void* mech, const char* weapon, float dist, float near);  // PROBE
+float probe_beam_length(void* beam);  // PROBE
 void mech_after_tick(void* mech, uint32_t (*unported)(const char*));  // 0x0041aba0  // a group whose weapons heat (as F1..F5 would), -1 none  // [0x0072c52c] into the mech, weapon and zWeapon modules
 void mech_set_damage_handler(void* mech);
 
