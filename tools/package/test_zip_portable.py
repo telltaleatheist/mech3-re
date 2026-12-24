@@ -171,6 +171,13 @@ def main():
     if not into or into[-1] != r'{#Dist}\{#Program}':
         bad.append(f'installer.iss: the last file is {into[-1:]}, not the program')
 
+    # BT-241: an uninstall deletes no folder whole, and its list isn't added to an earlier Setup's (Inno's default).
+    text = INSTALLER.read_text(encoding='utf-8')
+    if 'filesandordirs' in text.split('[UninstallDelete]')[1].split('\n[')[0]:
+        bad.append('installer.iss: the uninstaller deletes a folder whole')
+    if '\nUninstallLogMode=overwrite\n' not in text:
+        bad.append('installer.iss: the uninstall list is added to the earlier one')
+
     if COMBINED and COMBINED.exists():
         check_combined(bad)
     if OLD_NAMES and OLD_NAMES.exists():

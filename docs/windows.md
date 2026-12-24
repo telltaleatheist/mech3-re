@@ -162,7 +162,7 @@ and nothing is taken back. So:
   some of the new version's files beside it, and updates again.
 - Nothing is removed before that, and `assets` and `licenses` are never
   emptied: a player's file may be in them. **A file a version no longer ships
-  must be added, by its exact name, to `RemoveEarlierFiles`** in
+  must be added, by its exact name, to `RemoveEarlierNames`** in
   `installer.iss`. Every release from 1.2.3 to 1.13.0 was compared:
   `assets\launcher\plate.png` and SDL's old notice are on it. Pirate's Moon's
   and MechWarrior 1 Remake's programs, which a combined package once put in
@@ -185,6 +185,19 @@ and nothing is taken back. So:
 - re-kit's `tools/windows/stopped_setup_cases.ps1` stops a stand-in Setup
   after its first, middle, last but one and last file and checks all of this,
   with the Setup before it as the break.
+
+**Uninstalling** removes what the packages brought and keeps a player's
+file, with its folder:
+
+- Nothing is deleted whole. Inno removes the files the last Setup installed,
+  `[Code]` the ones earlier versions had (`RemoveEarlierNames`) and the
+  folders in `assets` and `licenses` left empty.
+  A shortcut that gets another name must be removed there by its old one.
+- `install`, `video` and `music` are the player's: removed only when empty.
+- `UninstallLogMode=overwrite` must stay: Inno would otherwise add an update's
+  list to the one before.
+- With a player's file left in the folder its mark stays too: the folder is
+  still this game's. With none, the mark and the folder go.
 
 Inno Setup without administrator rights, through scoop (its extras
 bucket unpacks it into the user's folder, `iscc` on the PATH):
