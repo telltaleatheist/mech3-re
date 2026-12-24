@@ -121,6 +121,7 @@ add_library(mw3core STATIC
   src/mech3/source_map.cpp
   src/mech3/compact.cpp
   src/mech3/source_install.cpp
+  src/mech3/disc_music.cpp
   src/mech3/game_setup.cpp
   src/gamez/zutil/zutl_zar.cpp
   src/gamez/zutil/zutl_zip.cpp

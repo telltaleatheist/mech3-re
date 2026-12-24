@@ -11,7 +11,7 @@
 // original code; docs/setup-sources.md, the install). An installed copy's
 // files go straight to `install_to`; a disc's DATA1.HDR and DATA1.CAB (the
 // cabinet needs its header first and random access) and its VIDEO\ files go
-// to `staging`, its cue's CD audio straight to `staging`/music as trackNN.wav.
+// to `staging`, its cue's CD audio straight to `staging`/music (rekit::CueStream).
 // Nothing is unpacked twice: a disc image is read sector by sector from its
 // archive entry. The caller installs from the staged disc as from any disc
 // and moves the movies and the music in (setup::install_from_source).
@@ -24,7 +24,8 @@ struct Staged {
   std::string error;
   std::string disc_dir;   // a disc's: DATA1.HDR and DATA1.CAB
   std::string video_dir;  // a disc's VIDEO\ files
-  std::string music_dir;  // a cue's audio tracks, trackNN.wav
+  std::string music_dir;  // a cue's audio tracks, trackNN.wav (or a file music_plays has)
+  std::string music_left; // for the player: the tracks left out, and why
   int files = 0, movies = 0, music = 0;
   uint64_t bytes = 0;
   uint64_t space_needed = 0, space_free = 0;  // kNoSpace: bytes, on the disk that holds space_where

@@ -20,12 +20,19 @@ themselves.
   AIM can also be set to WHILE HELD, so the controller aims only while that button is held.
 - **Music from some disc images played as white noise** (mw3-re issue #29). It now plays as it should, also when it was
   already set up.
+- **Music from a zipped disc image:** when the game and the music were in one `.bin` file, none was set up, and the game
+  didn't say so; when only the music was in one file, its two tracks became one. Now every track is set up. If your copy
+  has no music, or one long track, pick the same `.zip` under GAME FILES, ADD FROM MY DISC.
+- **Music in MP3, FLAC or Ogg files is used** when your disc image has it that way. If a track can't be used, setup says
+  which one and why.
 - **Windows Setup:** if Windows shuts down while the game is updating, the game still works afterwards and simply
   updates again.
 - **I also fixed the installer deleting Pirate's Moon or MechWarrior 1 Remake** when you had installed one of them in
   the same folder.
 - **Setting the game up again now keeps your own files:** one you added stays where it was, and a game file you changed
   goes to a "kept files" folder. Before, they were deleted.
+- **CHECK MY FILES no longer adds its list of files to your own copy of the game:** it keeps the list in your data folder
+  instead.
 - **Choosing another copy of the game files no longer deletes what you had added to the earlier copy:** I move it to
   "kept files" first.
 - **On a Mac, updates from 1.14.0 on keep files you put inside the app** the same way. The update to 1.14.0 itself may

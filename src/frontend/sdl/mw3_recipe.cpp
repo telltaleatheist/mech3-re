@@ -21,11 +21,13 @@
 #include "frontend/sdl/launcher_notes.h"
 #include "frontend/sdl/movie_import.h"
 #include "frontend/sdl/sdl_install.h"
+#include "frontend/sdl/sdl_music.h"
 #include "frontend/sdl/sdl_update.h"
 #include "rekit/game_folder.h"
 #include "rekit/hash.h"
 #include "rekit/manifest.h"
 #include "gamez/zutil/zutl_path.h"
+#include "mech3/disc_music.h"
 #include "mech3/game_setup.h"
 #include "mech3/source_map.h"
 
@@ -83,6 +85,23 @@ mech3::setup::ProgressFn to_ours(const rekit::sdl::ProgressFn& p) {
   return [p](const mech3::setup::Progress& q) { return p(rekit::sdl::Progress{q.stage, q.fraction, q.message}); };
 }
 
+// have_music, but the setup's track 02 with tracks 2 and 3 in one (mech3/disc_music.h) is none: ADD FROM MY DISC puts it right.
+bool joined_music(const fs::path& dir) {
+  std::error_code ec;
+  for (const char* t3 : {"track03.ogg", "track03.flac", "track03.wav", "track03.mp3"})
+    if (fs::is_regular_file(dir / t3, ec)) return false;
+  return mech3::setup::joined_disc_tracks((dir / "track02.wav").string());
+}
+bool music_in(const std::vector<std::string>& dirs) {
+  return std::any_of(dirs.begin(), dirs.end(), [](const std::string& d) { return have_music({d}) && !joined_music(d); });
+}
+// The disc's tracks are in `music` now: such a file in the user folder's music\, looked in first, goes.
+void drop_joined(const std::string& wd, const std::string& music) {
+  std::error_code ec;
+  const fs::path mine = fs::path(wd) / "music";
+  if (!wd.empty() && !fs::equivalent(mine, music, ec) && joined_music(mine)) fs::remove(mine / "track02.wav", ec);
+}
+
 // What an install lacks, as the launcher's notes have it: music in the media folder, the install's own music\ or the
 // user folder's (a rip put there still plays); movies in the install's or the media folder's video\.
 struct Lacks {
@@ -94,7 +113,7 @@ Lacks lacks(const std::string& install, const std::string& wd) {
   l.media = media_dir(install, wd);
   const fs::path music = l.media.empty() ? fs::path("music") : fs::path(l.media) / "music";
   const std::string own = zutl::any_case(install, "music");
-  l.music = !have_music({music.string(), own.empty() ? (fs::path(install) / "music").string() : own,
+  l.music = !music_in({music.string(), own.empty() ? (fs::path(install) / "music").string() : own,
                          wd.empty() ? std::string() : (fs::path(wd) / "music").string()});
   l.movies = !have_movies(install, l.media);
   l.music_dir = fs::path(music).make_preferred().string();
@@ -108,7 +127,7 @@ std::vector<std::string> lacks_words(const std::string& d, const std::string& ve
   const std::string own = zutl::any_case(d, "music");
   std::vector<std::string> music = {own.empty() ? (fs::path(d) / "music").string() : own, media.music_dir};
   if (!wd.empty()) music.push_back((fs::path(wd) / "music").string());
-  if (!have_music(music)) out.push_back("music");
+  if (!music_in(music)) out.push_back("music");
   if (!have_movies(d, media.media)) out.push_back("movies");
   if (version == "1.0" || version == "1.0 with 1.2 files") out.push_back("the 1.2 patch");
   return out;
@@ -185,6 +204,7 @@ std::string in_use(const RecipePlaces& at) {
 rekit::sdl::Game mw3_recipe(const RecipePlaces& at) {
   const std::string write_dir = at.write_dir, cfg_install = at.cfg_install;
   const std::vector<std::string> more = at.more;
+  mech3::setup::music_plays() = SdlMusicOutput::kinds();
   rekit::sdl::Game g;
   g.id = kId, g.title = "MechWarrior 3", g.folder_key = "mw3", g.folder_name = "MechWarrior 3", g.program = "Mech3.exe";
   g.rules = contract_rules();
@@ -212,7 +232,10 @@ rekit::sdl::Game mw3_recipe(const RecipePlaces& at) {
     return pm ? src::game_words(f) : std::string();
   };
   g.install = [write_dir](const rekit::Found& k, const std::string& out, const std::string& media, const rekit::sdl::ProgressFn& p) {
-    return from(mech3::setup::install_from_source(ours(k), out, "", disc_music_dir(media, write_dir), write_dir, to_ours(p)));
+    const std::string music = disc_music_dir(media, write_dir);
+    const mech3::setup::Result r = mech3::setup::install_from_source(ours(k), out, "", music, write_dir, to_ours(p));
+    if (r.music_tracks) drop_joined(write_dir, music);
+    return from(r);
   };
   // A player's installed copy is read where it is (read_in_place): never written, its movies converted into the user
   // folder (media_dir) and the 1.2 patch built in. A disc, an image or anything in an archive is copied.
@@ -267,8 +290,10 @@ rekit::sdl::Game mw3_recipe(const RecipePlaces& at) {
       r.ok = true, r.summary = "The game files in use lack nothing a disc has.";
       return r;
     }
-    return from(mech3::setup::add_from_disc(source, l.movies ? (fs::path(l.media) / "video").string() : std::string(),
-                                            l.music ? (fs::path(l.media) / "music").string() : std::string(), to_ours(p)));
+    const std::string music = l.music ? (fs::path(l.media) / "music").string() : std::string();
+    const mech3::setup::Result r = mech3::setup::add_from_disc(source, l.movies ? (fs::path(l.media) / "video").string() : std::string(), music, to_ours(p));
+    if (r.music_tracks) drop_joined(at.write_dir, music);
+    return from(r);
   };
   // The status's pending "movies" (the launcher's convert_movies): the AVIs of the copy in use, and of the media
   // folder's video\ (added from a disc), through mw3import into the media folder. Windows plays the AVIs as they are.
@@ -630,7 +655,7 @@ std::string mw3_settle_note(const std::string& write_dir, const std::vector<std:
 }
 
 std::string disc_music_dir(const std::string& media, const std::string& write_dir) {
-  if (!write_dir.empty() && have_music({(fs::path(write_dir) / "music").string()})) return {};
+  if (!write_dir.empty() && music_in({(fs::path(write_dir) / "music").string()})) return {};
   return (fs::path(media.empty() ? write_dir : media) / "music").string();
 }
 

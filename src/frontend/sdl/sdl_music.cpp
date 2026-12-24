@@ -53,6 +53,13 @@ bool SdlMusicOutput::decodes(const std::string& ext) {
 #endif
 }
 
+std::vector<std::string> SdlMusicOutput::kinds() {
+  std::vector<std::string> v;
+  for (const char* k : {"ogg", "flac", "wav", "mp3"})
+    if (decodes(k)) v.push_back(k);
+  return v;
+}
+
 void SdlMusicOutput::close() {
   if (stream_) SDL_DestroyAudioStream(stream_);  // waits out a feed in progress
   stream_ = nullptr;

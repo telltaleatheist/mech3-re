@@ -10,6 +10,7 @@
 #include "gamez/zutil/zutl_zar.h"
 #include "mech3/data_version.h"
 #include "mech3/patch_import.h"
+#include "mech3/disc_music.h"
 #include "platform/cue_audio.h"
 
 namespace mech3 {
@@ -253,7 +254,7 @@ DiscInstall install_from_disc(const std::string& source, const std::string& out_
         disc.cue, music_tmp, nullptr, &err, [&](uint64_t got, uint64_t all) {
           done = music_at + (all ? (total - music_at) * got / all : 0);
           return step("Writing the music", "");
-        });
+        }, setup::music_plays(), &r.music_left);
     if (r.cancelled) {
       fs::remove_all(music_tmp, ec);
       return abandon(DiscInstall::kCancelled, "cancelled");
@@ -276,16 +277,14 @@ DiscInstall install_from_disc(const std::string& source, const std::string& out_
   }
   if (!swap_in_folder(tmp.string(), out.string(), ec))
     return abandon(DiscInstall::kCannotWrite, "cannot rename " + tmp.string() + " to " + out_dir + ": " + ec.message());
-  if (r.music) {  // the tracks over the music folder's (other files there kept)
-    fs::create_directories(music_dir, ec);
-    for (const auto& e : fs::directory_iterator(music_tmp, ec)) {
-      const fs::path to = fs::path(music_dir) / e.path().filename();
-      fs::remove(to, ec);
-      fs::rename(e.path(), to, ec);
-    }
-    fs::remove_all(music_tmp, ec);
+  if (r.music) {  // over the setup's own there
+    const setup::MusicPut m = setup::put_music(music_tmp, music_dir);
+    r.music = m.put;
+    if (m.failed) r.warnings.push_back("music: cannot write into " + music_dir);
+    if (const std::string kept = setup::kept_words(m.kept); !kept.empty()) r.music_left += (r.music_left.empty() ? "" : " ") + kept;
     say("music: " + std::to_string(r.music) + " tracks into " + music_dir);
   }
+  if (!music_tmp.empty()) fs::remove_all(music_tmp, ec);
   done = total;
   step("Done", "");
   r.cancelled = false;  // past the point of no return: it is installed

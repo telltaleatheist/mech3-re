@@ -51,8 +51,8 @@ original.
 **1.14.0 (2026-12-24)** (the full notes are in
 [docs/release-notes-1.14.0.md](docs/release-notes-1.14.0.md)): aiming with a
 controller's motion sensor (off by default), music from some disc images that
-played as white noise plays as it should, and setting the game up again keeps
-the files you added.
+played as white noise plays as it should, music from a zipped disc image is
+no longer missing, and setting the game up again keeps the files you added.
 
 **1.13.0 (2026-12-18)** (the full notes are in
 [docs/release-notes-1.13.0.md](docs/release-notes-1.13.0.md)): a lost

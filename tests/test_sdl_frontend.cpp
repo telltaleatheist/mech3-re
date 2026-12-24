@@ -6698,6 +6698,52 @@ TEST(sdl_program_finds_music_in_its_own_folder) {
   fs::remove_all(dir, ec);
 }
 
+// BT-240: tracks 2 and 3 in one, as setup wrote them from some zips, count as no music, and ADD FROM MY DISC puts the
+// disc's in their place, in the user folder's music\ too. A player's own long track 2 is music.
+TEST(sdl_setup_puts_right_two_disc_tracks_in_one) {
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::path(MW3_TEST_TMP) / "joined_music", l = dir / "MechWarrior 3", wd = dir / "wd";
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  fs::create_directories(l, ec), fs::create_directories(dir / "disc", ec);
+  fs::create_directory_symlink(MW3_GAME_DIR, l / "install", ec);
+  std::ofstream(l / "rebuild-game-folder.txt") << "# x\ngame=mw3\n";
+  // Frames 0 to `loud` silent, one loud, the rest silent (a sparse file).
+  const auto put = [&](const fs::path& p, int64_t frames, int64_t loud) {
+    fs::create_directories(p.parent_path(), ec);
+    const auto n = static_cast<uint32_t>(frames * 2352);
+    std::string h = "RIFF----WAVEfmt " + std::string("\x10\0\0\0\x01\0\x02\0\x44\xac\0\0\x10\xb1\x02\0\x04\0\x10\0data----", 28);
+    for (int i = 0; i < 4; ++i) h[4 + static_cast<size_t>(i)] = static_cast<char>((n + 36) >> 8 * i), h[40 + static_cast<size_t>(i)] = static_cast<char>(n >> 8 * i);
+    std::ofstream o(p, std::ios::binary);
+    o << h, o.seekp(44 + loud * 2352), o << std::string(2352, '\x60'), o.seekp(44 + frames * 2352 - 1), o.put('\0');
+  };
+  const std::string bin(2352 * 160, '\x11');
+  std::ofstream(dir / "disc" / "d.bin", std::ios::binary) << std::string(2352 * 30, '\0') << bin << bin;
+  std::ofstream(dir / "disc" / "x.cue") << "FILE \"d.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n"
+                                           "  TRACK 02 AUDIO\n    INDEX 01 00:00:30\n  TRACK 03 AUDIO\n    INDEX 01 00:02:40\n";
+  const auto lacks = [&] {
+    const std::vector<std::string> v = sdlfe::mw3_lacks((l / "install").string(), "1.2", wd.string());
+    return std::count(v.begin(), v.end(), "music") == 1;
+  };
+  sdlfe::RecipePlaces at;
+  at.write_dir = wd.string(), at.games_place = l.string(), at.cfg_install = (l / "install").string();
+  for (const fs::path& music : {l / "music", wd / "music"}) {
+    fs::remove_all(l / "music", ec), fs::remove_all(wd / "music", ec);
+    put(music / "track02.wav", 28350, 9000);  // theirs
+    EXPECT(!lacks());
+    put(music / "track02.wav", 28350, 14390);
+    EXPECT(lacks() && sdlfe::disc_music_dir(l.string(), wd.string()) == (l / "music").string());
+    const rekit::sdl::Game g = sdlfe::mw3_recipe(at);
+    const rekit::sdl::InstallResult r = g.add((dir / "disc" / "x.cue").string(), {}, [](const rekit::sdl::Progress&) { return true; });
+    std::printf("  %s\n", r.summary.c_str());
+    EXPECT(r.ok && r.summary == "2 music tracks were added." && !lacks());
+    EXPECT(fs::file_size(l / "music" / "track02.wav", ec) == bin.size() + 44 && fs::exists(l / "music" / "track03.wav") && !fs::exists(wd / "music" / "track02.wav"));
+    put(music / "track02.wav", 28350, 14390);  // with a track 3 beside it, or the disc's in the other folder
+    EXPECT(!lacks());
+  }
+  fs::remove_all(dir, ec);
+}
+
 TEST(sdl_program_status_and_setup_answer_the_launcher) {
   const std::string dir = std::string(MW3_TEST_TMP) + "/status_setup";
   std::error_code ec;

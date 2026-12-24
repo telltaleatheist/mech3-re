@@ -27,6 +27,7 @@ class SdlMusicOutput : public platform::MusicOutput {
   void set_volume(uint16_t left, uint16_t right) override;
 
   static bool decodes(const std::string& ext);  // what this build can play
+  static std::vector<std::string> kinds();      // the same as a list, for the setup (mech3/disc_music.h music_plays)
   static int32_t devices_opened();              // ours: audio devices opened in this process (tests)
   bool playing() const { return stream_ != nullptr && !paused_; }
 

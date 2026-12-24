@@ -3,12 +3,12 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
-#include <cstring>
 #include <filesystem>
 #include <memory>
-#include <set>
 
+#include "mech3/disc_music.h"
 #include "mech3/source_archive.h"
+#include "rekit/cue_stream.h"
 #include "rekit/files.h"
 
 namespace fs = std::filesystem;
@@ -20,17 +20,6 @@ namespace {
 std::string lower(std::string s) {
   for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   return s;
-}
-
-void put32(uint8_t* p, uint32_t v) {
-  for (int i = 0; i < 4; ++i) p[i] = static_cast<uint8_t>(v >> (8 * i));
-}
-
-// A RIFF header for 44100 Hz 16-bit stereo, as platform/cue_audio writes it.
-void wav_header(uint8_t* h, uint32_t bytes) {
-  std::memcpy(h, "RIFF", 4), put32(h + 4, 36 + bytes), std::memcpy(h + 8, "WAVEfmt ", 8);
-  put32(h + 16, 16), put32(h + 20, 1 | (2u << 16)), put32(h + 24, 44100), put32(h + 28, 44100 * 4);
-  put32(h + 32, 4 | (16u << 16)), std::memcpy(h + 36, "data", 4), put32(h + 40, bytes);
 }
 
 bool under(const fs::path& base, const fs::path& p) { return rekit::path_inside(base.string(), p.string()); }
@@ -60,10 +49,8 @@ struct Pass {
                                       " MB needed, " + std::to_string(free >> 20) + " MB free");
   }
 
-  // The current entry of `r` to `to`, `skip` bytes left out and, for a WAV,
-  // a header first. Its size checked against the archive's.
-  bool write(ArchiveReader& r, const ArchiveReader::Entry& e, const fs::path& base, const std::string& rel, uint64_t skip,
-             bool wav) {
+  // The current entry of `r` to `rel`. Its size checked against the archive's.
+  bool write(ArchiveReader& r, const ArchiveReader::Entry& e, const fs::path& base, const std::string& rel) {
     std::error_code ec;
     const fs::path to = base / rel;
     fs::create_directories(base, ec);
@@ -72,30 +59,20 @@ struct Pass {
     if (!room(to.parent_path(), e.size)) return false;
     std::FILE* o = std::fopen(to.string().c_str(), "wb");
     if (!o) return fail(Staged::kCannotWrite, "cannot write " + to.string());
-    uint8_t head[44] = {};
-    bool ok = !wav || std::fwrite(head, 1, sizeof head, o) == sizeof head;
-    uint64_t got = 0, kept = 0;
+    bool ok = true;
+    uint64_t got = 0;
     int64_t n = 0;
     while (ok && (n = r.read(buf.data(), buf.size())) > 0) {
-      const uint64_t from = got >= skip ? 0 : std::min<uint64_t>(n, skip - got);
-      got += n;
-      if (from < static_cast<uint64_t>(n)) {
-        ok = std::fwrite(buf.data() + from, 1, n - from, o) == n - from;
-        kept += n - from;
-      }
+      got += static_cast<uint64_t>(n);
+      ok = std::fwrite(buf.data(), 1, static_cast<size_t>(n), o) == static_cast<size_t>(n);
       if (ok && !tick(e.path)) break;
-    }
-    if (ok && wav) {
-      kept &= ~uint64_t{3};  // whole stereo frames
-      wav_header(head, static_cast<uint32_t>(kept));
-      ok = std::fseek(o, 0, SEEK_SET) == 0 && std::fwrite(head, 1, sizeof head, o) == sizeof head;
     }
     const bool closed = std::fclose(o) == 0;
     if (s.failure != Staged::kNone) return false;
     if (!ok || !closed) return fail(Staged::kCannotWrite, "cannot write " + to.string());
     if (n < 0 || (e.size >= 0 && got != static_cast<uint64_t>(e.size)))
       return fail(Staged::kDamaged, e.path + ": " + (n < 0 ? r.error() : "cut short"));
-    s.bytes += kept;
+    s.bytes += got;
     return true;
   }
 
@@ -110,13 +87,13 @@ struct Pass {
       if (l.compare(0, lroot.size(), lroot) != 0) continue;
       const std::string rel = l.substr(lroot.size());
       if (rel == "data1.hdr" || rel == "data1.cab" || rel == "mech3.exe") {
-        if (!write(r, e, disc, rel == "data1.hdr" ? "DATA1.HDR" : rel == "data1.cab" ? "DATA1.CAB" : "MECH3.EXE", 0, false))
+        if (!write(r, e, disc, rel == "data1.hdr" ? "DATA1.HDR" : rel == "data1.cab" ? "DATA1.CAB" : "MECH3.EXE"))
           return false;
         ++s.files;
       } else if (rel.rfind("video/", 0) == 0 && rel.find('/', 6) == std::string::npos) {
         const std::string name = safe_relative(e.path.substr(e.path.rfind('/') + 1));
         if (name.empty()) continue;
-        if (!write(r, e, video, name, 0, false)) return false;
+        if (!write(r, e, video, name)) return false;
         ++s.movies;
       } else if (!tick(e.path)) {
         return false;
@@ -179,7 +156,7 @@ Staged stage_inner(const Found& f, const std::string& staging, const std::string
         continue;
       }
       const std::string rel = safe_relative(e.path.substr(f.root.size()));
-      if (!pass.write(r, e, install_to, rel, 0, false)) return s;
+      if (!pass.write(r, e, install_to, rel)) return s;
       ++s.files;
     }
     if (!r.error().empty()) {
@@ -196,14 +173,27 @@ Staged stage_inner(const Found& f, const std::string& staging, const std::string
     // A disc's files in an archive, as on the disc.
     if (!pass.disc_files(r, f.root, disc, video)) return s;
   } else {
-    // An image, with the cue's audio tracks beside it in the same container.
-    std::set<std::string> audio(f.audio.begin(), f.audio.end());
+    // An image, with the cue's audio tracks in it or beside it in the same container.
+    rekit::Found cue;
+    cue.audio = f.audio, cue.audio_track = f.audio_track, cue.audio_start = f.audio_start, cue.audio_end = f.audio_end;
+    cue.audio_order = f.audio_order, cue.audio_other = f.audio_other;
+    rekit::CueStream tracks(cue, music.string(), setup::music_plays());
     bool read_image = false;
     ArchiveReader::Entry e;
     while (r.next(&e)) {
+      const uint64_t sound = tracks.bytes(e.path, e.size);
+      if (e.path != image->entry && !sound) {
+        if (!pass.tick(e.path)) return s;
+        continue;
+      }
+      ArchiveReader::ReadFn sectors = r.entry_stream();
+      if (sound) {
+        fs::create_directories(music, ec);
+        if (!pass.room(music, static_cast<int64_t>(sound))) return s;
+        sectors = tracks.watch(e.path, sectors);
+      }
       if (e.path == image->entry) {
         ArchiveReader iso;
-        ArchiveReader::ReadFn sectors = r.entry_stream();
         if (image->kind == Step::kRawImage) sectors = cooked_sectors(sectors, image->raw_offset);
         if (!iso.open_iso_stream(sectors)) {
           pass.fail(Staged::kDamaged, e.path + ": " + iso.error());
@@ -211,13 +201,9 @@ Staged stage_inner(const Found& f, const std::string& staging, const std::string
         }
         if (!pass.disc_files(iso, "", disc, video)) return s;
         read_image = true;
-      } else if (audio.count(e.path)) {
-        const size_t i = std::find(f.audio.begin(), f.audio.end(), e.path) - f.audio.begin();
-        char name[16];
-        std::snprintf(name, sizeof name, "track%02d.wav", f.audio_track[i]);
-        if (!pass.write(r, e, music, name, static_cast<uint64_t>(f.audio_start[i]), true)) return s;
-        ++s.music;
-      } else if (!pass.tick(e.path)) {
+      }
+      if (sound && !tracks.finish([&] { return pass.tick(e.path); })) {
+        pass.fail(tracks.cannot_write() ? Staged::kCannotWrite : Staged::kDamaged, tracks.cannot_write() ? tracks.error() : e.path + ": " + tracks.error());
         return s;
       }
     }
@@ -225,6 +211,7 @@ Staged stage_inner(const Found& f, const std::string& staging, const std::string
       pass.fail(Staged::kDamaged, read_image ? r.error() : image->entry + ": not found again");
       return s;
     }
+    s.music = tracks.written(), s.bytes += tracks.written_bytes(), s.music_left = tracks.left();
     if (s.music) s.music_dir = music.string();
   }
   if (!fs::exists(disc / "DATA1.HDR", ec) || !fs::exists(disc / "DATA1.CAB", ec)) {

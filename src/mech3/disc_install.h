@@ -30,6 +30,7 @@ struct DiscInstall {
   std::string patch_error;        // kPatch: the import's
   std::vector<std::string> log;   // what was read and found
   std::vector<std::string> warnings;
+  std::string music_left;         // for the player: the cue's tracks left out and why, or the folder's own that stayed
   int files = 0, movies = 0, music = 0;
   uint64_t bytes = 0;
   // "1.0" (every data file the 1.0 disc's, by size, CRC and SHA-256), "1.2"
@@ -41,7 +42,7 @@ struct DiscInstall {
 // earlier disc install there is replaced, any other non-empty folder is
 // refused). With `patch` (anything import_patch_12 takes) the 28 data files
 // become 1.2's in the same step. With a cue sheet and `music_dir`, its AUDIO
-// tracks as music_dir/trackNN.wav. `progress` hears each step; false from it
+// tracks as music_dir/trackNN.wav (disc_music.h). `progress` hears each step; false from it
 // cancels, and a cancel or a failure leaves the folder and the music as they were.
 // `movies_from` (optional): a folder of movies already read out (an archive's,
 // source_install.h), moved into video/ before the install is marked complete.

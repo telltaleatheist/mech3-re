@@ -16,6 +16,7 @@
 #include "mech3/disc_install.h"
 #include "mech3/patch_import.h"
 #include "mech3/source_install.h"
+#include "mech3/disc_music.h"
 #include "platform/cue_audio.h"
 #include "gamez/zutil/zutl_path.h"
 
@@ -135,6 +136,7 @@ Result install_from_disc(const std::string& source, const std::string& out_dir, 
       r.warnings.push_back(mod_note());
     for (const std::string& w : d.warnings)
       if (w.rfind("music: ", 0) == 0) r.warnings.push_back("The music could not be copied: " + w.substr(7) + ".");
+    if (!d.music_left.empty()) r.warnings.push_back(d.music_left);
     return r;
   }
   r.detail += d.error + "\n";
@@ -184,6 +186,13 @@ int move_files_in(const std::string& from, const fs::path& to) {
     n += !mv;
   }
   return n;
+}
+
+// A disc's music put in the music folder: what the player is told of the rest (`left`: the tracks left out, and why).
+void say_music(const MusicPut& m, const std::string& left, std::vector<std::string>* warnings) {
+  if (m.failed) warnings->push_back("Some of the music could not be copied.");
+  if (!left.empty()) warnings->push_back(left);
+  if (const std::string kept = kept_words(m.kept); !kept.empty()) warnings->push_back(kept);
 }
 
 }  // namespace
@@ -276,7 +285,7 @@ Result install_from_source(const source::Found& found, const std::string& out_di
     // folder as a disc's is; its movies stay in video\ for the first start's import.
     compact::Manifest cm;
     const bool is_compact = fs::exists(fs::path(tmp) / compact::kManifest, ec);
-    int compact_music = 0;
+    MusicPut compact_music;
     if (is_compact) {
       if (!p(Progress{"Checking the files", 0.95, ""})) {
         r.cancelled = true;
@@ -286,7 +295,7 @@ Result install_from_source(const source::Found& found, const std::string& out_di
       if (!compact::verify(tmp, pm ? "pm" : "mw3", &cm, &why)) return abandon("Nothing was installed: " + why);
       const fs::path music = fs::path(tmp) / "music";
       if (fs::is_directory(music, ec)) {
-        if (!music_dir.empty()) compact_music = move_files_in(music.string(), music_dir);
+        if (!music_dir.empty()) compact_music = put_music(music.string(), music_dir);
         fs::remove_all(music, ec);
       }
     }
@@ -308,9 +317,10 @@ Result install_from_source(const source::Found& found, const std::string& out_di
     if (r.ok) r.summary = version_words(r.version, pm) + " is installed in " + fs::path(out_dir).make_preferred().string() + " (" + std::to_string(s.files) +
                           " files, " + mb(s.bytes) + "), copied from " + fs::path(found.path).filename().string() + ".";
     if (r.ok && is_compact) {
-      r.music_tracks = compact_music;
+      r.music_tracks = compact_music.put;
+      say_music(compact_music, "", &r.warnings);
       r.summary = version_words(r.version, pm) + " is installed in " + fs::path(out_dir).make_preferred().string() + " from " + compact::words(cm) + ", every file checked." +
-                  (compact_music ? " Its music was added too." : "") + " The movies are converted at the first start.";
+                  (compact_music.put ? " Its music was added too." : "") + " The movies are converted at the first start.";
     }
     p(Progress{"Done", 1, ""});
     return r;
@@ -323,8 +333,11 @@ Result install_from_source(const source::Found& found, const std::string& out_di
   r.detail = found.detail + r.detail;
   for (const std::string& l : s.log) r.detail += l + "\n";
   if (r.ok) {
-    if (!music_dir.empty()) r.music_tracks = move_files_in(s.music_dir, music_dir);
-    if (r.music_tracks < s.music && !music_dir.empty()) r.warnings.push_back("Some of the music could not be copied.");
+    if (!music_dir.empty()) {
+      const MusicPut m = put_music(s.music_dir, music_dir);
+      r.music_tracks = m.put;
+      say_music(m, s.music_left, &r.warnings);
+    }
     r.summary = version_words(r.version, pm) + " is installed in " + fs::path(out_dir).make_preferred().string() + " (" + std::to_string(r.files) + " files" +
                 (pm ? "" : " and " + std::to_string(r.movies) + " movies") + "), from " + fs::path(found.path).filename().string() + ".";
     if (r.music_tracks)
@@ -481,6 +494,16 @@ const char kNoDiscMusic[] = "There is no music in that: only a disc image that k
 
 std::string tracks_words(int n) { return std::to_string(n) + (n == 1 ? " music track was" : " music tracks were") + " added."; }
 
+// Why a disc gave none.
+std::string no_music(const MusicPut& m, const std::string& left) {
+  std::vector<std::string> why;
+  say_music(m, left, &why);
+  if (why.empty()) return kNoDiscMusic;
+  std::string s = "No music was added.";
+  for (const std::string& w : why) s += " " + w;
+  return s;
+}
+
 }  // namespace
 
 Result add_from_disc(const std::string& pick, const std::string& video_dir, const std::string& music_dir,
@@ -495,12 +518,14 @@ Result add_from_disc(const std::string& pick, const std::string& video_dir, cons
   if (!disc_pick(pick, false, staging, &d, &a, p)) return a;
   if (d.source.empty()) {  // an archive's, unpacked
     if (!video_dir.empty()) a.movies = move_files_in(d.staged.video_dir, video_dir);
-    if (!music_dir.empty()) a.music_tracks = move_files_in(d.staged.music_dir, music_dir);
+    const MusicPut m = put_music(d.staged.music_dir, music_dir);
+    a.music_tracks = m.put;
+    const std::string none = no_music(m, d.staged.music_left);
     fs::remove_all(staging, ec);
     a.ok = a.movies > 0 || a.music_tracks > 0;
     if (a.movies) a.summary = std::to_string(a.movies) + (a.movies == 1 ? " movie was added." : " movies were added.");
-    if (a.music_tracks) a.summary += (a.summary.empty() ? "" : " ") + tracks_words(a.music_tracks);
-    else if (!music_dir.empty()) a.ok ? a.warnings.push_back(kNoDiscMusic) : void(a.summary = kNoDiscMusic);
+    if (a.music_tracks) a.summary += (a.summary.empty() ? "" : " ") + tracks_words(a.music_tracks), say_music(m, d.staged.music_left, &a.warnings);
+    else if (!music_dir.empty()) a.ok ? a.warnings.push_back(none) : void(a.summary = none);
     if (a.summary.empty()) a.summary = "That has no movies in it.";
     p(Progress{"Done", 1, ""});
     return a;
@@ -530,6 +555,7 @@ Result add_from_disc(const std::string& pick, const std::string& video_dir, cons
   r.music_tracks = m.music_tracks, r.cancelled = m.cancelled;
   if (m.ok) r.summary += " " + m.summary;
   else r.warnings.push_back(m.summary);
+  r.warnings.insert(r.warnings.end(), m.warnings.begin(), m.warnings.end());
   if (!m.detail.empty()) r.detail += m.detail;
   return r;
 }
@@ -553,29 +579,28 @@ Result add_music(const std::string& cue, const std::string& music_dir, const Pro
   const std::string tmp = rekit::stage_folder(music_dir);  // inside music\ when it is there (a Setup's: its rights)
   std::error_code ec;
   fs::remove_all(tmp, ec);
+  std::string left;
   const int32_t n = platform::write_cue_audio(cue, tmp, nullptr, &err, [&](uint64_t got, uint64_t all) {
     if (!p(Progress{"Writing the music", all ? static_cast<double>(got) / static_cast<double>(all) : 0, ""}))
       r.cancelled = true;
     return !r.cancelled;
-  });
+  }, music_plays(), &left);
   if (r.cancelled || n <= 0) {
     fs::remove_all(tmp, ec);
     r.detail = err;
     r.summary = r.cancelled ? "Cancelled. The music was not changed."
+                : !left.empty() ? no_music({}, left)
                             : "The music could not be copied from that disc image. Check that its .bin files are "
                               "beside the .cue.";
     return r;
   }
-  fs::create_directories(music_dir, ec);
-  for (const auto& e : fs::directory_iterator(tmp, ec)) {
-    const fs::path to = fs::path(music_dir) / e.path().filename();
-    fs::remove(to, ec);
-    fs::rename(e.path(), to, ec);
-  }
+  const MusicPut m = put_music(tmp, music_dir);
   fs::remove_all(tmp, ec);
   p(Progress{"Done", 1, ""});
-  r.ok = true, r.music_tracks = n;
-  r.summary = std::to_string(n) + (n == 1 ? " music track was" : " music tracks were") + " added.";
+  if (m.put == 0) return r.detail = err, r.summary = no_music(m, left), r;
+  r.ok = true, r.music_tracks = m.put;
+  r.summary = tracks_words(m.put);
+  say_music(m, left, &r.warnings);
   if (!err.empty()) r.warnings.push_back("Some of the tracks could not be copied."), r.detail = err;
   return r;
 }
@@ -599,10 +624,11 @@ Result add_pm_from_disc(const std::string& pick, const std::string& music_dir, c
       sounds = a.ok;
     }
     if (!music_dir.empty() && !a.cancelled) {
-      a.music_tracks = move_files_in(d.staged.music_dir, music_dir);
-      if (a.music_tracks) a.summary += (a.summary.empty() ? "" : " ") + tracks_words(a.music_tracks), a.ok = true;
-      else if (sounds) a.warnings.push_back(kNoDiscMusic);
-      else a.summary += (a.summary.empty() ? "" : " ") + std::string(kNoDiscMusic);
+      const MusicPut m = put_music(d.staged.music_dir, music_dir);
+      a.music_tracks = m.put;
+      if (a.music_tracks) a.summary += (a.summary.empty() ? "" : " ") + tracks_words(a.music_tracks), a.ok = true, say_music(m, d.staged.music_left, &a.warnings);
+      else if (sounds) a.warnings.push_back(no_music(m, d.staged.music_left));
+      else a.summary += (a.summary.empty() ? "" : " ") + no_music(m, d.staged.music_left);
     }
     fs::remove_all(staging, ec);
     p(Progress{"Done", 1, ""});
@@ -634,6 +660,7 @@ Result add_pm_from_disc(const std::string& pick, const std::string& music_dir, c
   r.music_tracks = m.music_tracks, r.cancelled = m.cancelled;
   if (m.ok) r.summary += " " + m.summary;
   else r.warnings.push_back(m.summary);
+  r.warnings.insert(r.warnings.end(), m.warnings.begin(), m.warnings.end());
   if (!m.detail.empty()) r.detail += m.detail;
   return r;
 }

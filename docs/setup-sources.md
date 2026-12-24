@@ -106,7 +106,8 @@ zip (a long run).
    Moon's; 2026-11-09) into
    `write_dir`/setup-staging (from a folder in an archive, or an image read
    sector by sector from its entry); a cue's audio tracks, found beside the
-   image, straight to trackNN.wav from their INDEX 01. The disc then installs
+   image or inside its own .bin, straight to trackNN.wav from their INDEX 01 (the kit's `CueStream`; BT-240: before,
+   none from the image's own .bin, and one file for all from a .bin of the music's). The disc then installs
    from the staged folder as any disc does (`install_from_disc`, which takes
    the staged movies with `movies_from` and moves them in before it writes
    mw3-install.txt, last). An installed copy gets its mw3-install.txt last

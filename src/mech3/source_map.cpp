@@ -1,5 +1,6 @@
 #include "mech3/source_map.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <filesystem>
@@ -8,6 +9,7 @@
 #include "gamez/zutil/zutl_zar.h"
 #include "mech3/compact.h"
 #include "mech3/data_version.h"
+#include "mech3/disc_music.h"
 #include "mech3/patch_import.h"
 #include "mech3/source_archive.h"
 #include "rekit/sources.h"
@@ -125,8 +127,10 @@ std::string game_words(const Found& f) {
   std::string v = f.version.empty() ? "" : " version " + f.version;
   if (f.kind == Found::kInstall) return "An installed copy of MechWarrior 3" + v + ".";
   std::string s = "The MechWarrior 3 disc" + v;
-  if (!f.audio.empty())
-    s += ", with its music (" + std::to_string(f.audio.size()) + (f.audio.size() == 1 ? " CD track)" : " CD tracks)");
+  const auto tracks = f.audio.size() + static_cast<size_t>(std::count_if(f.audio_other.begin(), f.audio_other.end(), [](const rekit::CueOther& o) {
+    return rekit::cue_copied(o, setup::music_plays());
+  }));
+  if (tracks) s += ", with its music (" + std::to_string(tracks) + (tracks == 1 ? " CD track)" : " CD tracks)");
   return s + ".";
 }
 
@@ -137,6 +141,7 @@ Found from_kit(const rekit::Found& k) {
   f.path = k.path, f.root = k.root, f.on_disk = k.on_disk, f.version = k.version, f.label = k.label;
   f.steps = k.steps;
   f.audio = k.audio, f.audio_track = k.audio_track, f.audio_start = k.audio_start;
+  f.audio_end = k.audio_end, f.audio_order = k.audio_order, f.audio_other = k.audio_other;
   f.data_track = k.data_track, f.raw_offset = k.raw_offset, f.raw = k.raw;
   f.detail = k.detail, f.cancelled = k.cancelled;
   if (f.kind == Found::kInstall && k.steps.empty())  // a compact original picked as it came (docs/compact.md)

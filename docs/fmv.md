@@ -429,6 +429,13 @@ noise in 1.13.0 and before (mw3-re issue 29): the kit now looks at the samples a
 swaps them (its docs/cd-audio.md), and `SdlMusicOutput::play` plays a track
 written before that the right way round, so nobody has to add the music again
 (`sdl_music_plays_a_swapped_disc_track`).
+A cue's tracks that are files the player decodes (`SdlMusicOutput::kinds`, given to the setup as `music_plays`) are copied
+as they are; the rest are left out, and the setup says which and why (the kit's words). Inside a zip the kit's `CueStream`
+writes the same files as the archive is read (its docs/cd-audio.md). `mech3/disc_music.h` puts them in the music folder: a
+player's own file of a track stays, whatever its ending. Only the setup's own is replaced, by its 44-byte header: the same
+track again, an MP3 or FLAC it once copied as samples (noise), and MechWarrior 3's tracks 2 and 3 in one
+(`joined_disc_tracks`: 28350 frames, and at 14394 track 2's quiet end with track 3's loud start), which counts as no music, so ADD
+FROM MY DISC is offered (`mw3_recipe.cpp`).
 Pirate's Moon's track 2 (a 2 s pregap) is 562.8 s. A real CD drive is not
 read. Test: mw3tests `cue_audio_writes_each_audio_track_from_index_01`.
 

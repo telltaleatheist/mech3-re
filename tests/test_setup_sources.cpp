@@ -3,6 +3,7 @@
 // zip, 7z, a zip inside a zip, an ISO 9660 image, the same as raw 2352-byte
 // sectors, an ISO inside a 7z, and a damaged archive.
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -15,6 +16,7 @@
 #include "mech3/source_archive.h"
 #include "mech3/source_map.h"
 #include "mech3/disc_install.h"
+#include "mech3/disc_music.h"
 #include "mech3/game_setup.h"
 #include "mech3/patch_import.h"
 #include "mech3/source_install.h"
@@ -436,6 +438,125 @@ TEST(setup_install_streams_from_archives) {
   EXPECT(!wrong.ok && wrong.summary.find("not Pirate's Moon's") != std::string::npos && !std::filesystem::exists(tmp + "/pmadd"));
   const su::Result stop = su::add_from_disc(redump_zip, "", tmp + "/stop/music", [](const su::Progress&) { return false; });
   EXPECT(stop.cancelled && !stop.ok && !std::filesystem::exists(tmp + "/stop/music") && !std::filesystem::exists(tmp + "/stop/setup-staging"));
+}
+
+namespace {
+// The sound of a disc's track: `frames` CD frames of a tone. A trackNN.wav as the setup writes it.
+std::string tone(int frames, double step, double loud = 9000) {
+  std::string s;
+  for (int i = 0; i < frames * 588; ++i) {
+    const int v = static_cast<int>(loud * std::sin(i * step));
+    for (int c = 0; c < 2; ++c) s += static_cast<char>(v), s += static_cast<char>(v >> 8);
+  }
+  return s;
+}
+std::string setups_wav(const std::string& sound) {
+  const auto le = [](size_t v) { std::string b; for (int i = 0; i < 4; ++i) b += static_cast<char>(v >> 8 * i); return b; };
+  return "RIFF" + le(36 + sound.size()) + "WAVEfmt " + le(16) + le(1 | 2 << 16) + le(44100) + le(44100 * 4) + le(4 | 16 << 16) + "data" + le(sound.size()) + sound;
+}
+}  // namespace
+
+// BT-240: the music of a zipped image, all in the data's own .bin or in one .bin of its own, as from the image unzipped.
+// BT-236: files that aren't raw sound, used when the player plays them, said when not.
+TEST(setup_takes_all_the_music_of_a_zipped_image) {
+  if (!have_games()) return;
+  namespace su = mech3::setup;
+  namespace fs = std::filesystem;
+  TestDisc disc;
+  if (!disc.make()) return;
+  const std::string tmp = std::string(MW3_TEST_TMP) + "/zipped_music";
+  std::error_code ec;
+  fs::remove_all(tmp, ec), fs::create_directories(tmp, ec);
+  const std::string data = raw_track(disc.iso), gap(150 * 2352, '\0'), t2 = tone(300, 0.03), t3 = tone(200, 0.05), sound = gap + t2 + gap + t3;
+  const std::string first = "FILE \"d.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n";
+  const auto tracks = [](size_t f) {
+    const auto at = [f](size_t n) { char b[16]; std::snprintf(b, sizeof b, "%02zu:%02zu:%02zu\n", (f + n) / 4500, (f + n) / 75 % 60, (f + n) % 75); return std::string(b); };
+    return "  TRACK 02 AUDIO\n    INDEX 00 " + at(0) + "    INDEX 01 " + at(150) + "  TRACK 03 AUDIO\n    INDEX 00 " + at(450) + "    INDEX 01 " + at(600);
+  };
+  const std::vector<std::string> plays = su::music_plays();
+  su::music_plays() = {"ogg", "flac", "wav", "mp3"};
+  for (const auto& [name, files] : std::vector<std::pair<std::string, Files>>{
+           {"one", {{"d.bin", data + sound}, {"x.cue", first + tracks(data.size() / 2352)}}},
+           {"two", {{"d.bin", data}, {"m.bin", sound}, {"x.cue", first + "FILE \"m.bin\" BINARY\n" + tracks(0)}}}}) {
+    const std::string zip = temp_file(("zipped_music/" + name + ".zip").c_str(), write_archive("zip", files)), out = tmp + "/" + name;
+    const su::Result a = su::install_from_source(mech3::source::map_source(zip), out, "", out + "-music", tmp + "/write", nullptr);
+    std::printf("  %s: %s\n", name.c_str(), a.summary.c_str());
+    EXPECT(a.ok && a.music_tracks == 2 && a.summary.find("2 music tracks") != std::string::npos && disc.installed(out));
+    EXPECT(slurp(out + "-music/track02.wav") == setups_wav(t2) && slurp(out + "-music/track03.wav") == setups_wav(t3));
+    const su::Result b = su::add_from_disc(zip, "", out + "-added", nullptr);
+    EXPECT(b.ok && b.music_tracks == 2 && slurp(out + "-added/track03.wav") == setups_wav(t3));
+  }
+  const Files other = {{"d.bin", data}, {"t2.flac", "fLaC" + t2}, {"t3.ape", "MAC " + t3},
+                       {"x.cue", first + "FILE \"t2.flac\" WAVE\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\nFILE \"t3.ape\" WAVE\n  TRACK 03 AUDIO\n    INDEX 01 00:00:00\n"}};
+  for (const auto& [name, bytes] : other) temp_file(("zipped_music/" + name).c_str(), bytes);
+  const std::string zip = temp_file("zipped_music/other.zip", write_archive("zip", other)), said = "Music track 3 is an APE file, which this game can't play. It was left out.";
+  for (const std::string& from : {zip, tmp + "/x.cue"}) {
+    const std::string out = tmp + (from == zip ? "/other" : "/other-disk");
+    const mech3::source::Found f = mech3::source::map_source(from);
+    const su::Result a = su::install_from_source(f, out, "", out + "-music", tmp + "/write", nullptr);
+    std::printf("  %s %s %s\n", f.summary.c_str(), a.summary.c_str(), a.warnings.empty() ? "" : a.warnings.back().c_str());
+    EXPECT(f.summary.find("(1 CD track)") != std::string::npos && a.ok && a.music_tracks == 1 && slurp(out + "-music/track02.flac") == "fLaC" + t2);
+    EXPECT(std::count(a.warnings.begin(), a.warnings.end(), said) == 1 && !fs::exists(out + "-music/track03.wav") && !fs::exists(out + "-music/track02.wav"));
+    su::music_plays() = {"wav"};
+    const su::Result b = su::add_from_disc(from, "", out + "-none", nullptr);
+    std::printf("  %s\n", b.summary.c_str());
+    EXPECT(!b.ok && b.summary.find("No music was added. Music track 2 is a FLAC file") == 0 && b.summary.find(said) != std::string::npos);
+    su::music_plays() = {"ogg", "flac", "wav", "mp3"};
+  }
+  su::music_plays() = plays;
+}
+
+// A player's own file of a track stays, under any ending. The setup's own is replaced: the same track again, noise it once
+// wrote, tracks 2 and 3 in one.
+TEST(setup_never_replaces_the_player_s_own_music) {
+  namespace su = mech3::setup;
+  namespace fs = std::filesystem;
+  const std::string tmp = std::string(MW3_TEST_TMP) + "/own_music", from = tmp + "/from", to = tmp + "/to";
+  std::error_code ec;
+  const std::string a = tone(300, 0.03), b = tone(300, 0.05);
+  // Both tracks of MechWarrior 3's disc in one: only their lengths, track 2's end and track 3's start matter.
+  const auto joined = [&](int frames, int loud_at) {
+    std::string s(static_cast<size_t>(frames) * 2352, '\0');
+    s.replace(static_cast<size_t>(loud_at) * 2352, 500 * 2352, tone(500, 0.03, 28000));
+    return setups_wav(s);
+  };
+  std::string rip = setups_wav(b);
+  rip.insert(36, std::string("LIST\x04\0\0\0abcd", 12));  // another program's header
+  struct Case { const char* name; std::string old; bool kept; const char* ending = "wav"; };
+  const std::vector<Case> cases = {
+      {"nothing there", "", false},
+      {"the setup's same track", setups_wav(b), false},
+      {"a FLAC as sound", setups_wav("fLaC" + a), false},
+      {"an MP3 as sound", setups_wav(std::string("\xff\xfb\x90\x64", 4) + a), false},
+      {"tracks 2 and 3 in one", joined(28350, 14390), false},
+      {"the same, padded", joined(28500, 14541), false},
+      {"another program's WAV", rip, true},
+      {"another length", setups_wav(b + b), true},
+      {"a long rip of theirs", joined(28350, 9000), true},
+      {"a longer one", joined(30000, 14390), true},
+      {"their Ogg", "OggS mine", true, "ogg"},
+      {"their MP3", "ID3 mine", true, "mp3"},
+  };
+  for (const Case& c : cases) {
+    fs::remove_all(tmp, ec), fs::create_directories(from, ec), fs::create_directories(to, ec);
+    temp_file("own_music/from/track02.wav", setups_wav(a));
+    const std::string there = std::string("track02.") + c.ending, was = to + "/" + there;
+    if (!c.old.empty()) temp_file(("own_music/to/" + there).c_str(), c.old);
+    const bool in_one = su::joined_disc_tracks(was);
+    const su::MusicPut m = su::put_music(from, to);
+    const bool ok = c.kept ? m.put == 0 && m.kept == std::vector<int>{2} && slurp(was) == c.old && fs::exists(to + "/track02.wav") == (there == "track02.wav")
+                           : m.put == 1 && m.kept.empty() && slurp(to + "/track02.wav") == setups_wav(a);
+    if (!ok) std::printf("  %s: %d put, %zu kept\n", c.name, m.put, m.kept.size());
+    EXPECT(ok && in_one == (c.old.size() > 60000000 && !c.kept));
+  }
+  // The new one under another ending: the setup's noise goes, a player's file does not.
+  for (const bool noise : {true, false}) {
+    fs::remove_all(tmp, ec), fs::create_directories(from, ec), fs::create_directories(to, ec);
+    temp_file("own_music/from/track02.flac", "fLaC new"), temp_file("own_music/to/track02.wav", noise ? setups_wav("fLaC" + a) : rip);
+    const su::MusicPut m = su::put_music(from, to);
+    EXPECT(m.put == noise && fs::exists(to + "/track02.flac") == noise && fs::exists(to + "/track02.wav") != noise);
+  }
+  EXPECT(su::kept_words({}).empty() && su::kept_words({2, 3}) == "Your music folder already had tracks 2 and 3, which were left as they are.");
 }
 
 // A cancel, a damaged archive and too little space: nothing is left behind.

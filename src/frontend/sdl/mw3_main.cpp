@@ -95,6 +95,7 @@
 #include "frontend/sdl/movie_import.h"
 #include "frontend/sdl/mw3_old_installs.h"
 #include "frontend/sdl/mw3_recipe.h"
+#include "mech3/disc_music.h"
 #include "rekit/sdl/setup_serve.h"
 #include "rekit/update.h"  // note_first_setup
 #include "rekit/status.h"
@@ -774,6 +775,7 @@ bool install_from_disc(Args& a) {
     std::printf("mw3: installing MechWarrior 3 from %s into %s\n", a.install_from.c_str(), out.c_str());
     std::string stage;
     int tenth = -1;
+    mech3::setup::music_plays() = sdlfe::SdlMusicOutput::kinds();
     r = mech3::setup::install_from_disc(a.install_from, out, a.patch, a.write_dir.empty() ? std::string() : a.write_dir + "/music",
                                         [&](const mech3::setup::Progress& p) {
                                           const int t = static_cast<int>(p.fraction * 10);
