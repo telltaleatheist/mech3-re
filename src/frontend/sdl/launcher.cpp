@@ -30,6 +30,7 @@
 
 #if defined(MW3_GAME_FIND_SCREEN)
 #include "frontend/sdl/launcher_mw3_setup.h"
+#include "frontend/sdl/mw3_recipe.h"
 #include "frontend/sdl/sdl_install.h"
 #include "mech3/source_map.h"
 #endif
@@ -3505,8 +3506,8 @@ void Launcher::search() {
       return look_at(found.path);
   }
 #if defined(MW3_GAME_FIND_SCREEN)
-  else if (const std::vector<std::string> discs = mw3setup::find_discs(); !discs.empty()) {
-    look_at(discs.front());
+  else if (const std::string source = mw3_find_source(); !source.empty()) {  // the recipe's search (BT-245)
+    look_at(source);
     return;
   }
 #endif

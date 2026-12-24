@@ -6714,6 +6714,66 @@ TEST(sdl_program_plain_start_downloads_the_original_files) {
   if (!has("mw3: start only: install ")) std::printf("%s\n", t.substr(t.size() > 3000 ? t.size() - 3000 : 0).c_str());
 }
 
+#if !defined(_WIN32) && MW3_HAVE_LIBARCHIVE
+// A plain start with no copy (BT-245): the find screen's own search looks where the served --search does, a disc in a
+// drive first, then a download in Downloads (a made-up home); Pirate's Moon's file under the download's name is passed over.
+TEST(sdl_program_plain_start_finds_a_download) {
+  namespace fs = std::filesystem;
+  const std::string mine = std::string(MW3_GAME_DIR) + "/../patch-1.2/MechWarrior-3_Patch_Win_EN_Patch-12-US/data1.hdr", other = std::string(MW3_GAME_DIR) + "/../pm-disc/iso/DATA1.HDR";
+  if (!fs::exists(mine) || !fs::exists(other)) return (void)std::printf("  no disc headers in game/: skipped\n");
+  const std::string dir = std::string(MW3_TEST_TMP) + "/plain_find_download", name = "MechWarrior 3.zip", zip = dir + "/home/Downloads/" + name;
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  OWN_HOME(own, dir + "/own");
+  fs::create_directories(dir + "/home/Downloads", ec), fs::create_directories(dir + "/drives", ec);
+  const auto zipped = [&](const std::string& hdr) {
+    std::ifstream in(hdr, std::ios::binary);
+    const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    struct archive* a = archive_write_new();
+    archive_write_set_format_zip(a);
+    EXPECT(archive_write_open_filename(a, zip.c_str()) == ARCHIVE_OK);
+    struct archive_entry* e = archive_entry_new();
+    archive_entry_set_pathname(e, "DATA1.HDR"), archive_entry_set_filetype(e, AE_IFREG), archive_entry_set_perm(e, 0644);
+    archive_entry_set_size(e, static_cast<la_int64_t>(bytes.size()));
+    archive_write_header(a, e), archive_write_data(a, bytes.data(), bytes.size());
+    archive_entry_free(e), archive_write_close(a), archive_write_free(a);
+  };
+  const char* had = std::getenv("SDL_VIDEO_DRIVER");
+  const std::string video = had ? had : "", search_home = std::getenv("REKIT_SEARCH_HOME") ? std::getenv("REKIT_SEARCH_HOME") : "";
+  const std::vector<std::pair<const char*, std::string>> env = {{"SDL_VIDEO_DRIVER", "dummy"}, {"REKIT_SEARCH_HOME", dir + "/home"},
+      {"MW3_DISC_DRIVES", dir + "/drives"}, {"MW3_FIND_INSTALL", "1"}, {"MW3_START_ONLY", "1"}, {"MW3_ORIGINAL_CATALOG", ""},
+      {"MW3_LAUNCHER_FRAMES", "60"}, {"MW3_LAUNCHER_PICKER", "cancel"}, {"MW3_CATALOG_URL", "file://" + dir + "/none.json"}};
+  for (const auto& [k, v] : env) setenv(k, v.c_str(), 1);
+  int runs = 0;
+  const auto start = [&] {
+    const std::string n = std::to_string(++runs), log = dir + "/run" + n + ".log";
+    int status = 0;
+    EXPECT(waited(spawn_bin(MW3_BIN, {"--write-dir", dir + "/wd" + n, "--window", "640x480", "--nosound"}, log), &status) && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    std::ifstream f(log, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  };
+  const auto has = [](const std::string& log, const std::string& w) { return log.find(w) != std::string::npos; };
+  const std::string plate = "launcher: found plate: ", picker = "the file picker asked for";
+  zipped(other);
+  const std::string wrong = start();
+  zipped(mine);
+  const std::string found = start();
+  fs::create_directories(dir + "/drives/THE DISC", ec);
+  fs::copy_file(mine, dir + "/drives/THE DISC/DATA1.HDR", ec);
+  const std::string disc = start();
+  for (const auto& [k, v] : env) unsetenv(k);
+  if (had) setenv("SDL_VIDEO_DRIVER", video.c_str(), 1);
+  if (!search_home.empty()) setenv("REKIT_SEARCH_HOME", search_home.c_str(), 1);
+  std::printf("  another game's: offered %d; its own: offered %d; with a disc in a drive: the disc %d\n", has(wrong, plate),
+              has(found, plate + name + " ("), has(disc, plate + "THE DISC ("));
+  EXPECT(has(wrong, "install found: the find screen") && !has(wrong, plate) && has(wrong, picker));
+  EXPECT(has(found, plate + name + " (") && !has(found, picker));
+  EXPECT(has(disc, plate + "THE DISC (") && !has(disc, picker));
+  if (check::failures) std::printf("%s----\n%s----\n%s", wrong.c_str(), found.c_str(), disc.c_str());
+  else fs::remove_all(dir, ec);
+}
+#endif
+
 // Launcher split b6 piece 2 (decided 2026-11-26): a start with no copy named takes the copy the launcher's panel shows
 // (the status's where, mw3_status_find), not mw3.cfg's first. The launcher's games place (games_mw3=, its INSTALL's
 // folder) holds a copy and mw3.cfg names another: --status and a plain start both take the place's, and mw3.cfg keeps

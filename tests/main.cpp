@@ -119,8 +119,9 @@ int main(int argc, char** argv) {
   // are off, and nothing plays through the speakers. A test that wants the kit's own behavior unsets it for its run.
   // MW3_CLOCK_DEFAULT=0: the fixed game clock off unless a test names it (--fixed-clock, mw3.cfg's fixedclock=), so
   // the tests written before it went on by default (BT-50) keep the path they were written for.
+  // REKIT_SEARCH_HOME: a home that is not there, so no search reads the real Downloads.
   for (const auto& [k, v] : {std::pair<const char*, const char*>{"RE_KIT_TEST", "1"}, {"SDL_AUDIO_DRIVER", "dummy"},
-                             {"MW3_CLOCK_DEFAULT", "0"}})
+                             {"MW3_CLOCK_DEFAULT", "0"}, {"REKIT_SEARCH_HOME", MW3_TEST_TMP_ROOT "/no-home"}})
     if (!std::getenv(k)) {
 #if defined(_WIN32)
       _putenv_s(k, v);

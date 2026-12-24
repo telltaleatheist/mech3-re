@@ -183,6 +183,15 @@ std::string in_use(const RecipePlaces& at) {
 }
 }  // namespace
 
+std::string mw3_find_source() {
+  const std::vector<mech3::setup::DiscSource> discs = mech3::setup::find_discs();
+  if (!discs.empty()) return discs.front().path;
+  return rekit::find_download(download_hints(), [rules = contract_rules()](const std::string& p) {
+    const rekit::Found f = rekit::find_source(p, rules);
+    return f.kind != rekit::Found::kNothing && f.game == kId;
+  });
+}
+
 rekit::sdl::Game mw3_recipe(const RecipePlaces& at) {
   const std::string write_dir = at.write_dir, cfg_install = at.cfg_install;
   const std::vector<std::string> more = at.more;
@@ -192,16 +201,10 @@ rekit::sdl::Game mw3_recipe(const RecipePlaces& at) {
   g.rules = contract_rules();
   // As FIND THE GAME: an installed copy (mw3.cfg's, the start's places, the installer's), else a disc in a drive, else
   // a download of it (this search skips the kit's own look in Downloads, BT-103).
-  g.search = [cfg_install, more, rules = g.rules] {
+  g.search = [cfg_install, more] {
     bool searched = false;
     const std::string found = find_install(cfg_install, more, false, &searched);
-    if (!found.empty()) return found;
-    const std::vector<mech3::setup::DiscSource> discs = mech3::setup::find_discs();
-    if (!discs.empty()) return discs.front().path;
-    return rekit::find_download(download_hints(), [&](const std::string& p) {
-      const rekit::Found f = rekit::find_source(p, rules);
-      return f.kind != rekit::Found::kNothing && f.game == kId;
-    });
+    return !found.empty() ? found : mw3_find_source();
   };
   g.describe = [](const rekit::Found& k) {
     pm_seen = false;
