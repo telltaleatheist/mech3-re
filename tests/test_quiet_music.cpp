@@ -1,6 +1,9 @@
 // Ours: a run no player hears (--nosound, or hands off: pointer_hands_off.h) gets a silent music output, which keeps
 // the game's requests and opens no audio device; a player's run keeps the SDL output.
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -8,6 +11,7 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <SDL3/SDL.h>
 
@@ -107,4 +111,70 @@ TEST(sdl_music_a_loop_track_loops_and_a_disc_plays_on) {
   zsnd_cd::set_backend(nullptr, nullptr, "music");
   SDL_QuitSubSystem(SDL_INIT_AUDIO);
   SDL_ResetHint(SDL_HINT_AUDIO_FREQUENCY), SDL_ResetHint(SDL_HINT_AUDIO_DRIVER);  // the next test's audio as ever
+}
+
+// docs/fmv.md, Music: a disc's track written with its bytes the wrong way round plays as the right one does. SDL's disk
+// driver writes what would be heard to a file, so the samples are compared and nothing is aloud.
+TEST(sdl_music_plays_a_swapped_disc_track) {
+  const std::filesystem::path dir = std::filesystem::path(MW3_TEST_TMP) / "music_swapped";
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  const auto write = [&](const char* name, bool swapped) {  // a second, with the kit's header
+    std::ofstream o(dir / name, std::ios::binary);
+    auto u16 = [&](uint16_t v) { o.put(char(v)), o.put(char(v >> 8)); };
+    auto u32 = [&](uint32_t v) { u16(uint16_t(v)), u16(uint16_t(v >> 16)); };
+    const uint32_t bytes = 44100 * 4;
+    o.write("RIFF", 4), u32(36 + bytes), o.write("WAVEfmt ", 8), u32(16), u16(1), u16(2), u32(44100), u32(44100 * 4), u16(4), u16(16);
+    o.write("data", 4), u32(bytes);
+    for (int i = 0; i < 44100; ++i)
+      for (const double step : {0.05, 0.031}) {
+        const auto v = uint16_t(int16_t(9000 * std::sin(i * step)));
+        u16(swapped ? uint16_t(v << 8 | v >> 8) : v);
+      }
+  };
+  write("track02.wav", false), write("track03.wav", true);
+  const auto heard = [&](const char* name) -> std::vector<int16_t> {
+    const std::string raw = (dir / (std::string(name) + ".raw")).string();
+    std::filesystem::remove(raw, ec);
+    while (SDL_WasInit(SDL_INIT_AUDIO)) SDL_QuitSubSystem(SDL_INIT_AUDIO);  // an earlier test's, on another driver
+    SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER, "disk", SDL_HINT_OVERRIDE);
+    SDL_SetHintWithPriority(SDL_HINT_AUDIO_DISK_OUTPUT_FILE, raw.c_str(), SDL_HINT_OVERRIDE);
+    SDL_SetHintWithPriority(SDL_HINT_AUDIO_DISK_TIMESCALE, "0.1", SDL_HINT_OVERRIDE);
+    SDL_SetHintWithPriority(SDL_HINT_AUDIO_FREQUENCY, "44100", SDL_HINT_OVERRIDE);
+    const bool disk = SDL_InitSubSystem(SDL_INIT_AUDIO | SDL_INIT_EVENTS) && std::string(SDL_GetCurrentAudioDriver()) == "disk";
+    EXPECT(disk);
+    if (!disk) return std::vector<int16_t>{};  // nothing aloud
+    SDL_AudioSpec device{};
+    SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &device, nullptr);
+    {
+      sdlfe::SdlMusicOutput out;
+      EXPECT(out.play((dir / name).string()));
+      SDL_Delay(300);
+      out.stop();
+    }
+    SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    for (const char* h : {SDL_HINT_AUDIO_DRIVER, SDL_HINT_AUDIO_DISK_OUTPUT_FILE, SDL_HINT_AUDIO_DISK_TIMESCALE, SDL_HINT_AUDIO_FREQUENCY})
+      SDL_ResetHint(h);
+    std::ifstream in(raw, std::ios::binary);
+    std::vector<char> b{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    Uint8* pcm = nullptr;
+    int n = 0;
+    const SDL_AudioSpec want{SDL_AUDIO_S16, 2, 44100};
+    std::vector<int16_t> left;
+    if (SDL_ConvertAudioSamples(&device, reinterpret_cast<Uint8*>(b.data()), int(b.size()), &want, &pcm, &n))
+      for (int i = 0; i < n / 4; ++i) left.push_back(reinterpret_cast<int16_t*>(pcm)[i * 2]);
+    SDL_free(pcm);
+    size_t from = 0;  // from the first sound: the silence before it isn't a fixed length
+    while (from < left.size() && left[from] == 0) ++from;
+    left.erase(left.begin(), left.begin() + std::ptrdiff_t(from));
+    return left;
+  };
+  const std::vector<int16_t> right = heard("track02.wav"), swapped = heard("track03.wav");
+  const size_t n = std::min({right.size(), swapped.size(), size_t(11025)});
+  std::printf("  %zu and %zu samples heard\n", right.size(), swapped.size());
+  EXPECT(n == 11025);
+  int worst = 0, loudest = 0;
+  for (size_t i = 0; i < n; ++i)
+    worst = std::max(worst, std::abs(right[i] - swapped[i])), loudest = std::max(loudest, std::abs(int(right[i])));
+  EXPECT(worst <= 1 && loudest > 8000);
 }

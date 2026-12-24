@@ -5,6 +5,7 @@
 
 #include "frontend/sdl/sdl_platform.h"
 #include "gamez/zutil/zutl_path.h"
+#include "platform/cue_audio.h"
 #include "platform/silent_sound.h"
 
 #ifdef MW3_HAVE_SDL_SOUND
@@ -132,6 +133,8 @@ bool SdlMusicOutput::play(const std::string& path) {
   wav_.assign(buf, buf + len);
   SDL_free(buf);
 #endif
+  // Ours: a disc's track written with its bytes the wrong way round, before the kit looked at them (docs/fmv.md, Music).
+  if (spec.format == SDL_AUDIO_S16LE && platform::cue_audio_file_swapped(host)) spec.format = SDL_AUDIO_S16BE;
   ended_ = false, drained_ = false;
   stream_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, feed, this);
   if (stream_) ++g_devices_opened;

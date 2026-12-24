@@ -4,6 +4,7 @@
 #include "rekit/cue_audio.h"
 
 namespace platform {
+using rekit::cue_audio_file_swapped;
 using rekit::CueTrack;
 using rekit::read_cue;
 using rekit::write_cue_audio;

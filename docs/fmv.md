@@ -424,6 +424,11 @@ stereo), which the music player finds (sdl_music.cpp, CLAUDE.md's track N
 rule). A track runs from its INDEX 01 (the pregap, INDEX 00 to 01, left
 out) to the next track's start in the same file (its INDEX 00, else 01), or
 to its file's end: Redump's one bin per track as well as one bin for all.
+An image made by cdrdao has each sample's high byte first and played as white
+noise in 1.13.0 and before (mw3-re issue 29): the kit now looks at the samples and
+swaps them (its docs/cd-audio.md), and `SdlMusicOutput::play` plays a track
+written before that the right way round, so nobody has to add the music again
+(`sdl_music_plays_a_swapped_disc_track`).
 Pirate's Moon's track 2 (a 2 s pregap) is 562.8 s. A real CD drive is not
 read. Test: mw3tests `cue_audio_writes_each_audio_track_from_index_01`.
 
