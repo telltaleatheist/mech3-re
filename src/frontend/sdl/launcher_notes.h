@@ -13,8 +13,12 @@ namespace sdlfe {
 std::vector<std::string> launcher_notes(const std::string& version, bool music, bool movies, const std::string& music_dir);
 
 // Any of the CD's audio tracks (track02..track20 as .ogg, .flac, .wav or
-// .mp3) in one of `dirs`.
+// .mp3) in one of `dirs`; not the setup's track 02 with tracks 2 and 3 in one
+// (mech3/disc_music.h), which ADD FROM MY DISC puts right (BT-240).
 bool have_music(const std::vector<std::string>& dirs);
+
+// The disc's tracks are in `music` now: such a file in the user folder's music\, looked in first, goes.
+void drop_joined_music(const std::string& write_dir, const std::string& music);
 
 // Whether there are movies to play: AVIs in the install's or the write dir's
 // video\ (the latter added from the disc), or imported ones (.fmv).

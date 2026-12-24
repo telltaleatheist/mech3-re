@@ -6561,6 +6561,40 @@ TEST(sdl_program_plain_start_goes_straight_in_or_to_setup) {
 }
 
 #if MW3_HAVE_LIBARCHIVE
+// A made-up disc's data track (MODE1/2352 sectors): the 1.2 patch's cabinet and a movie. `file`: its image, written on the way.
+std::string made_up_disc(const std::string& patch, const std::string& file) {
+  const auto text = [](const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  };
+  struct archive* a = archive_write_new();
+  archive_write_set_format_iso9660(a);
+  EXPECT(archive_write_open_filename(a, file.c_str()) == ARCHIVE_OK);
+  for (const auto& [name, bytes] : std::vector<std::pair<std::string, std::string>>{
+           {"DATA1.CAB", text(patch + "/data1.cab")}, {"DATA1.HDR", text(patch + "/data1.hdr")}, {"VIDEO/INTRO.AVI", std::string(6000, 'i')}}) {
+    struct archive_entry* e = archive_entry_new();
+    archive_entry_set_pathname(e, name.c_str());
+    archive_entry_set_size(e, static_cast<la_int64_t>(bytes.size()));
+    archive_entry_set_filetype(e, AE_IFREG);
+    archive_entry_set_perm(e, 0644);
+    archive_write_header(a, e);
+    archive_write_data(a, bytes.data(), bytes.size());
+    archive_entry_free(e);
+  }
+  archive_write_close(a);
+  archive_write_free(a);
+  const std::string iso = text(file);
+  std::string raw;
+  for (size_t at = 0; at < iso.size(); at += 2048) {
+    std::string s(2352, '\0');
+    for (size_t i = 1; i < 11; ++i) s[i] = static_cast<char>(0xff);
+    s[15] = 1;
+    s.replace(16, 2048, iso.substr(at, 2048) + std::string(2048 - std::min<size_t>(2048, iso.size() - at), '\0'));
+    raw += s;
+  }
+  return raw;
+}
+
 // BT-236: a first setup of the game started on its own takes the disc's music files the player can play, and goes on
 // into the game. The disc: a made-up image of the 1.2 patch's cabinet with a cue's tracks beside it.
 TEST(sdl_program_plain_start_takes_the_music_it_plays) {
@@ -6580,31 +6614,7 @@ TEST(sdl_program_plain_start_takes_the_music_it_plays) {
     std::ofstream(path, std::ios::binary) << bytes;
   };
   put(dir + "/disc/x", "");
-  struct archive* a = archive_write_new();
-  archive_write_set_format_iso9660(a);
-  EXPECT(archive_write_open_filename(a, (dir + "/disc/data.iso").c_str()) == ARCHIVE_OK);
-  for (const auto& [name, bytes] : std::vector<std::pair<std::string, std::string>>{
-           {"DATA1.CAB", text(patch + "/data1.cab")}, {"DATA1.HDR", text(patch + "/data1.hdr")}, {"VIDEO/INTRO.AVI", std::string(6000, 'i')}}) {
-    struct archive_entry* e = archive_entry_new();
-    archive_entry_set_pathname(e, name.c_str());
-    archive_entry_set_size(e, static_cast<la_int64_t>(bytes.size()));
-    archive_entry_set_filetype(e, AE_IFREG);
-    archive_entry_set_perm(e, 0644);
-    archive_write_header(a, e);
-    archive_write_data(a, bytes.data(), bytes.size());
-    archive_entry_free(e);
-  }
-  archive_write_close(a);
-  archive_write_free(a);
-  const std::string iso = text(dir + "/disc/data.iso");
-  std::string raw;  // as MODE1/2352 sectors, the look's own way to a disc's data track
-  for (size_t at = 0; at < iso.size(); at += 2048) {
-    std::string s(2352, '\0');
-    for (size_t i = 1; i < 11; ++i) s[i] = static_cast<char>(0xff);
-    s[15] = 1;
-    s.replace(16, 2048, iso.substr(at, 2048) + std::string(2048 - std::min<size_t>(2048, iso.size() - at), '\0'));
-    raw += s;
-  }
+  const std::string raw = made_up_disc(patch, dir + "/disc/data.iso");
   put(dir + "/disc/d.bin", raw), put(dir + "/disc/t2.flac", "fLaC" + std::string(4000, 'x'));
   put(dir + "/disc/whole.cue", "FILE \"d.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\nFILE \"t2.flac\" WAVE\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n");
   const std::vector<std::pair<const char*, std::string>> env = {{"MW3_START_ONLY", "1"}, {"MW3_FIND_INSTALL", "1"}, {"MW3_ORIGINAL_CATALOG", ""},
@@ -6766,6 +6776,19 @@ TEST(sdl_program_finds_music_in_its_own_folder) {
   fs::remove_all(dir, ec);
 }
 
+// Track 02 as a .wav: frames 0 to `loud` silent, one loud, the rest silent (a sparse file). 28350 and 14390: the disc's
+// tracks 2 and 3 in one, as setup wrote them; a loud frame elsewhere: a player's own long track.
+void long_track(const std::filesystem::path& p, int64_t frames, int64_t loud) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  fs::create_directories(p.parent_path(), ec);
+  const auto n = static_cast<uint32_t>(frames * 2352);
+  std::string h = "RIFF----WAVEfmt " + std::string("\x10\0\0\0\x01\0\x02\0\x44\xac\0\0\x10\xb1\x02\0\x04\0\x10\0data----", 28);
+  for (int i = 0; i < 4; ++i) h[4 + static_cast<size_t>(i)] = static_cast<char>((n + 36) >> 8 * i), h[40 + static_cast<size_t>(i)] = static_cast<char>(n >> 8 * i);
+  std::ofstream o(p, std::ios::binary);
+  o << h, o.seekp(44 + loud * 2352), o << std::string(2352, '\x60'), o.seekp(44 + frames * 2352 - 1), o.put('\0');
+}
+
 // BT-240: tracks 2 and 3 in one, as setup wrote them from some zips, count as no music, and ADD FROM MY DISC puts the
 // disc's in their place, in the user folder's music\ too. A player's own long track 2 is music.
 TEST(sdl_setup_puts_right_two_disc_tracks_in_one) {
@@ -6776,15 +6799,6 @@ TEST(sdl_setup_puts_right_two_disc_tracks_in_one) {
   fs::create_directories(l, ec), fs::create_directories(dir / "disc", ec);
   fs::create_directory_symlink(MW3_GAME_DIR, l / "install", ec);
   std::ofstream(l / "rebuild-game-folder.txt") << "# x\ngame=mw3\n";
-  // Frames 0 to `loud` silent, one loud, the rest silent (a sparse file).
-  const auto put = [&](const fs::path& p, int64_t frames, int64_t loud) {
-    fs::create_directories(p.parent_path(), ec);
-    const auto n = static_cast<uint32_t>(frames * 2352);
-    std::string h = "RIFF----WAVEfmt " + std::string("\x10\0\0\0\x01\0\x02\0\x44\xac\0\0\x10\xb1\x02\0\x04\0\x10\0data----", 28);
-    for (int i = 0; i < 4; ++i) h[4 + static_cast<size_t>(i)] = static_cast<char>((n + 36) >> 8 * i), h[40 + static_cast<size_t>(i)] = static_cast<char>(n >> 8 * i);
-    std::ofstream o(p, std::ios::binary);
-    o << h, o.seekp(44 + loud * 2352), o << std::string(2352, '\x60'), o.seekp(44 + frames * 2352 - 1), o.put('\0');
-  };
   const std::string bin(2352 * 160, '\x11');
   std::ofstream(dir / "disc" / "d.bin", std::ios::binary) << std::string(2352 * 30, '\0') << bin << bin;
   std::ofstream(dir / "disc" / "x.cue") << "FILE \"d.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n"
@@ -6797,20 +6811,76 @@ TEST(sdl_setup_puts_right_two_disc_tracks_in_one) {
   at.write_dir = wd.string(), at.games_place = l.string(), at.cfg_install = (l / "install").string();
   for (const fs::path& music : {l / "music", wd / "music"}) {
     fs::remove_all(l / "music", ec), fs::remove_all(wd / "music", ec);
-    put(music / "track02.wav", 28350, 9000);  // theirs
+    long_track(music / "track02.wav", 28350, 9000);  // theirs
     EXPECT(!lacks());
-    put(music / "track02.wav", 28350, 14390);
+    long_track(music / "track02.wav", 28350, 14390);
     EXPECT(lacks() && sdlfe::disc_music_dir(l.string(), wd.string()) == (l / "music").string());
     const rekit::sdl::Game g = sdlfe::mw3_recipe(at);
     const rekit::sdl::InstallResult r = g.add((dir / "disc" / "x.cue").string(), {}, [](const rekit::sdl::Progress&) { return true; });
     std::printf("  %s\n", r.summary.c_str());
     EXPECT(r.ok && r.summary == "2 music tracks were added." && !lacks());
     EXPECT(fs::file_size(l / "music" / "track02.wav", ec) == bin.size() + 44 && fs::exists(l / "music" / "track03.wav") && !fs::exists(wd / "music" / "track02.wav"));
-    put(music / "track02.wav", 28350, 14390);  // with a track 3 beside it, or the disc's in the other folder
+    long_track(music / "track02.wav", 28350, 14390);  // with a track 3 beside it, or the disc's in the other folder
     EXPECT(!lacks());
   }
   fs::remove_all(dir, ec);
 }
+
+#if MW3_HAVE_LIBARCHIVE
+// BT-240, the game's own find screen (a start with no launcher), as the served setup above: a new install from the disc
+// removes the two tracks in one from the user folder's music\, looked in first; ADD FROM MY DISC is offered over them and
+// puts the disc's in. A player's own long track 2 is music and stays.
+TEST(sdl_program_find_screen_puts_right_two_disc_tracks_in_one) {
+  namespace fs = std::filesystem;
+  const std::string patch = std::string(MW3_GAME_DIR) + "/../patch-1.2/MechWarrior-3_Patch_Win_EN_Patch-12-US";
+  if (!fs::exists(patch + "/data1.cab")) return;
+  const std::string dir = std::string(MW3_TEST_TMP) + "/find_joined", cue = dir + "/disc/x.cue";
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  OWN_HOME(own, dir + "/home");
+  fs::create_directories(dir + "/disc", ec);
+  std::ofstream(dir + "/disc/d.bin", std::ios::binary) << made_up_disc(patch, dir + "/disc/data.iso");
+  for (const char* t : {"/disc/t2.flac", "/disc/t3.flac"}) std::ofstream(dir + t) << "fLaC" << std::string(4000, 'x');
+  std::ofstream(cue) << "FILE \"d.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\nFILE \"t2.flac\" WAVE\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n"
+                        "FILE \"t3.flac\" WAVE\n  TRACK 03 AUDIO\n    INDEX 01 00:00:00\n";
+  const std::vector<std::pair<const char*, std::string>> env = {{"MW3_START_ONLY", "1"}, {"MW3_FIND_INSTALL", "1"}, {"MW3_ORIGINAL_CATALOG", ""},
+                                                                {"MW3_NO_IMPORT", "1"}, {"MW3_DISC_DRIVES", dir + "/home"},
+                                                                {"MW3_CATALOG_URL", "file://" + dir + "/none.json"}};
+  for (const auto& [k, v] : env) setenv(k, v.c_str(), 1);
+  const auto run = [&](std::vector<std::string> args, const std::string& wd, const std::vector<std::pair<const char*, std::string>>& how) {
+    for (const auto& [k, v] : how) setenv(k, v.c_str(), 1);
+    for (const std::string& a : {std::string("--write-dir"), wd, std::string("--window"), std::string("640x480"), std::string("--nosound")}) args.push_back(a);
+    const std::string log = dir + "/run.log";
+    int status = 0;
+    const bool ok = waited(spawn_mw3(args, log), &status) && WIFEXITED(status);
+    for (const auto& [k, v] : how) unsetenv(k);
+    std::ifstream f(log);
+    return ok ? std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()) : "(failed)";
+  };
+  for (const bool theirs : {false, true}) {
+    // A new install into another folder (CHANGE FOLDER), the file in the user folder.
+    const std::string at = dir + (theirs ? "/theirs" : "/ours"), wd = at + "/wd", l = at + "/MechWarrior 3", old = wd + "/music/track02.wav";
+    const auto tracks = [&] { return fs::exists(l + "/music/track02.flac", ec) && fs::exists(l + "/music/track03.flac", ec); };
+    long_track(old, 28350, theirs ? 9000 : 14390);
+    fs::create_directories(l, ec);
+    std::string log = run({}, wd, {{"MW3_LAUNCHER_FRAMES", "1800"}, {"MW3_LAUNCHER_PICK", cue}, {"MW3_LAUNCHER_FILES_TO", l}});
+    std::printf("  %s: installed %d, the disc's tracks %d, the long one left %d\n", theirs ? "a player's own" : "two in one",
+                fs::exists(l + "/install/mw3-install.txt", ec), tracks(), fs::exists(old, ec));
+    EXPECT(log.find("mw3: start only: install " + l + "/install") != std::string::npos && tracks() && fs::exists(old, ec) == theirs);
+    // ADD FROM MY DISC: offered and taken over the two in one, in the user folder; not over the player's own.
+    fs::remove_all(l + "/music", ec);
+    long_track(old, 28350, theirs ? 9000 : 14390);
+    log = run({"--choose-files"}, wd, {{"MW3_LAUNCHER_FRAMES", "5"}});
+    const bool offered = log.find("lacks music") != std::string::npos || log.find("note: No music") != std::string::npos;
+    log = run({"--choose-files"}, wd, {{"MW3_LAUNCHER_FRAMES", "300"}, {"MW3_LAUNCHER_ADD", cue}});
+    std::printf("  no music said %d, then added: %d, the long one left %d\n", offered, tracks(), fs::exists(old, ec));
+    EXPECT(offered != theirs && tracks() != theirs && fs::exists(old, ec) == theirs);
+    if (check::failures) std::printf("%s", log.c_str());
+  }
+  for (const auto& [k, v] : env) unsetenv(k);
+  if (!check::failures) fs::remove_all(dir, ec);
+}
+#endif
 
 TEST(sdl_program_status_and_setup_answer_the_launcher) {
   const std::string dir = std::string(MW3_TEST_TMP) + "/status_setup";

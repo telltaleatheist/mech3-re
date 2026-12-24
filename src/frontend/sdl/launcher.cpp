@@ -2912,8 +2912,10 @@ void Launcher::add_disc(const std::string& source) {
   }
   const std::string video = lacks_movies_ ? (fs::path(media()) / "video").string() : std::string();
   const std::string music = lacks_music_ ? (fs::path(media()) / "music").string() : std::string();
-  work_->start("ADDING FROM YOUR DISC", [source, video, music](const own::ProgressFn& f) {
-    return mw3setup::add_from_disc(source, video, music, f);
+  work_->start("ADDING FROM YOUR DISC", [source, video, music, wd = o_.write_dir](const own::ProgressFn& f) {
+    const own::Result r = mw3setup::add_from_disc(source, video, music, f);
+    if (r.music_tracks) drop_joined_music(wd, music);
+    return r;
   });
   screen_ = kWorking;
   layout();
@@ -4103,7 +4105,9 @@ void Launcher::activate(int id) {
       const auto found = found_;
       const std::string wd = files_wd(), out = files_out(), music = (fs::path(files_into_.empty() ? wd : files_into_) / "music").string();
       work_->start(files_pm_ ? "INSTALLING PIRATE'S MOON" : "INSTALLING MECHWARRIOR 3", [found, out, music, wd](const own::ProgressFn& f) {
-        return mw3setup::install_from_source(*found, out, "", music, wd, f);
+        const own::Result r = mw3setup::install_from_source(*found, out, "", music, wd, f);
+        if (r.music_tracks) drop_joined_music(wd, music);
+        return r;
       });
       screen_ = kWorking, layout();
 #else
