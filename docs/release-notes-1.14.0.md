@@ -33,8 +33,7 @@ with a real one. Please tell me how it feels.
   GAME FILES, ADD FROM MY DISC. Music files you added yourself stay as they
   are.
 - **Music in MP3, FLAC or Ogg files is used** when your disc image has it that
-  way. Before, setup turned it into noise. If a track can't be used, setup now
-  says which one and why.
+  way. Before, setup turned it into noise.
 - **Windows Setup: an interrupted update leaves a working game.** If Windows
   shuts down while the game is updating, the game still works afterwards and
   simply updates again. Only an update from 1.8.2 or earlier, stopped at one

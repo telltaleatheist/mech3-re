@@ -23,8 +23,7 @@ themselves.
 - **Music from a zipped disc image:** when the game and the music were in one `.bin` file, none was set up, and the game
   didn't say so; when only the music was in one file, its two tracks became one. Now every track is set up. If your copy
   has no music, or one long track, pick the same `.zip` under GAME FILES, ADD FROM MY DISC.
-- **Music in MP3, FLAC or Ogg files is used** when your disc image has it that way. If a track can't be used, setup says
-  which one and why.
+- **Music in MP3, FLAC or Ogg files is used** when your disc image has it that way.
 - **Windows Setup:** if Windows shuts down while the game is updating, the game still works afterwards and simply
   updates again.
 - **I also fixed the installer deleting Pirate's Moon or MechWarrior 1 Remake** when you had installed one of them in
