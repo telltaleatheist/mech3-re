@@ -1,0 +1,27 @@
+// mw3indeo.exe's version details (docs/windows.md, The Indeo helper). Its own version, not the game's: raise it with
+// a change to the helper's code only, so an unchanged helper is the same file in every release.
+#include <winver.h>
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,1,0,0
+ PRODUCTVERSION 1,1,0,0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "ProductName", "MechWarrior 3 rebuild"
+      VALUE "FileDescription", "MechWarrior 3 rebuild: plays the game's movies with its own 32-bit Indeo codec"
+      VALUE "ProductVersion", "1.1"
+      VALUE "FileVersion", "1.1"
+      VALUE "OriginalFilename", "mw3indeo.exe"
+      VALUE "Comments", "Started by mw3.exe for the movies. A fan rebuild that needs your own MechWarrior 3 install. Not sold; not affiliated with MicroProse or Microsoft."
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

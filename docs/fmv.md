@@ -414,7 +414,7 @@ Checked here: the pipe and the host's routing, through `mw3indeo_fake`
 call with the imported stream in-process, then plays c1m2 through the pipe,
 through the files and with a helper that does not exist (the fallback): the
 same 475 frames drawn and the same picture. The helper itself (the codec in
-AVIFile) is checked on Windows with `mw3indeo --check` (docs/windows.md, The
+AVIFile) is checked on Windows with `mw3indeo_check` (docs/windows.md, The
 Indeo helper).
 
 **Music** (ours; `platform/cue_audio.h`): `mw3import --cue DISC.cue

@@ -56,13 +56,22 @@ way; `--cue` on his MW3 disc image gives track02 (191.9 s) and track03
 codec (fmv.md, The Indeo helper): `clang-cl -m32` under `vcvarsall x86`,
 one file, Windows' own libraries, the CRT linked in, a GUI program (no
 console when mw3 starts it). With it beside `mw3.exe` the movies need no
-FFmpeg and no import. Its check, from the repo, with the install at
+FFmpeg and no import. It does that one job, and its version details say so
+(`tools\indeo\mw3indeo.rc`, BT-226: a player's virus scanners guessed at
+1.13.0's package, where it was the one program without any). Its version is
+its own, not the release's: raise it with a change to its code only. The
+build leaves out times and paths (`/Brepro`), so the same code and the same
+Visual Studio, SDK and LLVM give the same file in any folder and any release.
+
+Its development check is a program of its own, `mw3indeo_check.exe`
+(`tools\windows\build_indeo.cmd build-win check`), never in a package: the
+same codec code (`tools\indeo\indeo_codec.h`), from the repo, with the install at
 `C:\Games\MW3` (any 1.0 or 1.2 install; the reference frame from any
 full `ffmpeg` with the Indeo 5 decoder, as the package's DLLs come
 without `ffmpeg.exe`):
 
     ffmpeg -i C:\Games\MW3\video\C1M1.AVI -vf "fps=15,select=eq(n\,100)" -frames:v 1 -f rawvideo -pix_fmt rgb565le ref100.565
-    start /wait "" build-win\mw3indeo.exe --check C:\Games\MW3\Ir50_32.dll C:\Games\MW3\video\C1M1.AVI 100 c1m1-100 ref100.565 > check.txt
+    build-win\mw3indeo_check.exe C:\Games\MW3\Ir50_32.dll C:\Games\MW3\video\C1M1.AVI 100 c1m1-100 ref100.565 > check.txt
 
 `check.txt` says whether the codec loaded and ICOpen gave its driver (its
 name and description), the movie's size and frames, every frame decoded in
