@@ -775,7 +775,6 @@ bool install_from_disc(Args& a) {
     std::printf("mw3: installing MechWarrior 3 from %s into %s\n", a.install_from.c_str(), out.c_str());
     std::string stage;
     int tenth = -1;
-    mech3::setup::music_plays() = sdlfe::SdlMusicOutput::kinds();
     r = mech3::setup::install_from_disc(a.install_from, out, a.patch, a.write_dir.empty() ? std::string() : a.write_dir + "/music",
                                         [&](const mech3::setup::Progress& p) {
                                           const int t = static_cast<int>(p.fraction * 10);
@@ -1057,6 +1056,7 @@ int program(int argc, char** argv) {
   sdlfe::raise_open_file_limit();
   rekit::use_family(rekit::kBattleTechFamily);  // BT-86: before any folder or family lookup (rekit/family.h)
   rekit::register_disc_images();                // BT-124: rekit_core plus rekit_disc (rekit/disc_images.h)
+  mech3::setup::music_plays() = sdlfe::SdlMusicOutput::kinds();  // BT-236: every setup, the find screen's too
   sdlfe::portable_at_start();  // first: every folder and family lookup follows it (rekit/portable.h)
   // In order with the log on stderr. Windows' CRT has no line buffering (and takes size 0 as
   // an invalid argument): unbuffered there.

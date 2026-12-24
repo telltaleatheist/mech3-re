@@ -6560,6 +6560,74 @@ TEST(sdl_program_plain_start_goes_straight_in_or_to_setup) {
   unsetenv("MW3_START_ONLY");
 }
 
+#if MW3_HAVE_LIBARCHIVE
+// BT-236: a first setup of the game started on its own takes the disc's music files the player can play, and goes on
+// into the game. The disc: a made-up image of the 1.2 patch's cabinet with a cue's tracks beside it.
+TEST(sdl_program_plain_start_takes_the_music_it_plays) {
+  namespace fs = std::filesystem;
+  const std::string patch = std::string(MW3_GAME_DIR) + "/../patch-1.2/MechWarrior-3_Patch_Win_EN_Patch-12-US";
+  if (!fs::exists(patch + "/data1.cab")) return;
+  const std::string dir = std::string(MW3_TEST_TMP) + "/plain_music";
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  OWN_HOME(own, dir + "/home");
+  const auto text = [](const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  };
+  const auto put = [](const std::string& path, const std::string& bytes) {
+    fs::create_directories(fs::path(path).parent_path());
+    std::ofstream(path, std::ios::binary) << bytes;
+  };
+  put(dir + "/disc/x", "");
+  struct archive* a = archive_write_new();
+  archive_write_set_format_iso9660(a);
+  EXPECT(archive_write_open_filename(a, (dir + "/disc/data.iso").c_str()) == ARCHIVE_OK);
+  for (const auto& [name, bytes] : std::vector<std::pair<std::string, std::string>>{
+           {"DATA1.CAB", text(patch + "/data1.cab")}, {"DATA1.HDR", text(patch + "/data1.hdr")}, {"VIDEO/INTRO.AVI", std::string(6000, 'i')}}) {
+    struct archive_entry* e = archive_entry_new();
+    archive_entry_set_pathname(e, name.c_str());
+    archive_entry_set_size(e, static_cast<la_int64_t>(bytes.size()));
+    archive_entry_set_filetype(e, AE_IFREG);
+    archive_entry_set_perm(e, 0644);
+    archive_write_header(a, e);
+    archive_write_data(a, bytes.data(), bytes.size());
+    archive_entry_free(e);
+  }
+  archive_write_close(a);
+  archive_write_free(a);
+  const std::string iso = text(dir + "/disc/data.iso");
+  std::string raw;  // as MODE1/2352 sectors, the look's own way to a disc's data track
+  for (size_t at = 0; at < iso.size(); at += 2048) {
+    std::string s(2352, '\0');
+    for (size_t i = 1; i < 11; ++i) s[i] = static_cast<char>(0xff);
+    s[15] = 1;
+    s.replace(16, 2048, iso.substr(at, 2048) + std::string(2048 - std::min<size_t>(2048, iso.size() - at), '\0'));
+    raw += s;
+  }
+  put(dir + "/disc/d.bin", raw), put(dir + "/disc/t2.flac", "fLaC" + std::string(4000, 'x'));
+  put(dir + "/disc/whole.cue", "FILE \"d.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\nFILE \"t2.flac\" WAVE\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n");
+  const std::vector<std::pair<const char*, std::string>> env = {{"MW3_START_ONLY", "1"}, {"MW3_FIND_INSTALL", "1"}, {"MW3_ORIGINAL_CATALOG", ""},
+                                                                {"MW3_LAUNCHER_FRAMES", "1800"}, {"MW3_NO_IMPORT", "1"},
+                                                                {"MW3_CATALOG_URL", "file://" + dir + "/none.json"}};
+  for (const auto& [k, v] : env) setenv(k, v.c_str(), 1);
+  const auto run = [&](const std::string& wd, const char* cue) {
+    if (cue) setenv("MW3_LAUNCHER_PICK", (dir + "/disc/" + cue).c_str(), 1);
+    const std::string log = dir + "/run.log";
+    int status = 0;
+    const bool ok = waited(spawn_mw3({"--write-dir", wd, "--window", "640x480", "--nosound"}, log), &status) && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    unsetenv("MW3_LAUNCHER_PICK");
+    return ok ? text(log) : "(failed)";
+  };
+  const std::string wd = dir + "/wd", in = "mw3: start only: install " + wd + "/install", log = run(wd, "whole.cue");
+  std::printf("  the FLAC track taken %d, in the game %d\n", fs::is_regular_file(wd + "/music/track02.flac", ec), log.find(in) != std::string::npos);
+  EXPECT(log.find("left out") == std::string::npos && log.find(in) != std::string::npos);
+  EXPECT(fs::is_regular_file(wd + "/music/track02.flac", ec));
+  for (const auto& [k, v] : env) unsetenv(k);
+  if (!check::failures) fs::remove_all(dir, ec);
+}
+#endif
+
 // A player's own start without game files (ours, 2026-11-27; docs/launcher.md, The original game files): the search
 // first; nothing found, the find screen asks about the original game files the launcher's signed catalog lists, and
 // DOWNLOAD fetches them (size and SHA-256 checked), installs them as a pick, plays, and deletes the download. A local
