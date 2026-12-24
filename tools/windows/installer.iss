@@ -23,6 +23,10 @@
 #if Stem == "Mech3" || Stem == "MW3-alone"
   #define Alone
 #endif
+; Those that take an earlier package's programs away, by name and sum, once theirs are in ([Code], RemoveEarlierFiles).
+#if defined(Alone) || defined(LauncherOnly)
+  #define RemovesEarlier
+#endif
 
 ; The shortcut's name: BattleTech for the combined package, which holds more than MW3 (2026-11-20), its
 ; comment naming the games for the Start menu's search; MW3 alone keeps its own name.
@@ -129,8 +133,9 @@ Source: "{#Dist}\*"; DestDir: "{app}"; Excludes: "\portable.txt,\user-data,\mw3.
 Source: "{#Dist}\*"; DestDir: "{app}"; Excludes: "\portable.txt,\user-data,\{#Program}"; Flags: ignoreversion recursesubdirs createallsubdirs
 #endif
 Source: "{#Dist}\{#Program}"; DestDir: "{app}"; Flags: ignoreversion
-#ifdef Alone
-; The files earlier Setups installed, by name and sum, for an old install with no record ([Code], ClearOldInstall).
+#ifdef RemovesEarlier
+; The files earlier Setups installed, by name and sum, for an old install with no record ([Code], ClearOldInstall), and
+; for RemoveEarlierFiles.
 Source: "..\package\known-files.txt"; DestDir: "{tmp}"; Flags: dontcopy
 #endif
 
@@ -145,33 +150,11 @@ Name: "{app}\video"; Permissions: users-modify; Check: IsAdminInstallMode
 Name: "{app}\music"; Permissions: users-modify; Check: IsAdminInstallMode
 #endif
 
-#ifndef Alone
+#if !defined(Alone) && !defined(LauncherOnly)
 [InstallDelete]
 ; An earlier version's shortcuts, named MechWarrior 3 before the combined package became BattleTech.
 Type: files; Name: "{autoprograms}\MechWarrior 3.lnk"
 Type: files; Name: "{autodesktop}\MechWarrior 3.lnk"
-#endif
-
-#ifdef LauncherOnly
-[InstallDelete]
-; The launcher alone over an earlier package that carried the games (1.2.4 and before, or MW3 alone): their
-; programs go, so the launcher does not start an old copy beside it; it downloads each game into its own folder
-; (docs/launcher.md, Games on demand). Settings, pilots, saves, mods and the copied game files are in %APPDATA% and
-; stay.
-Type: files; Name: "{app}\mw3.exe"
-Type: files; Name: "{app}\mw3import.exe"
-Type: files; Name: "{app}\mw3indeo.exe"
-Type: files; Name: "{app}\mw3pm.exe"
-Type: files; Name: "{app}\mw1.exe"
-Type: filesandordirs; Name: "{app}\mw1data"
-; Elthial's MechWarrior (1989) port, which earlier packages could carry (opt-in): no package carries it now
-; (launcher split b5), so this folder and THIRD-PARTY-MW1989.txt below are removed only for older installs.
-Type: filesandordirs; Name: "{app}\MechWarrior1989"
-Type: files; Name: "{app}\README-MW1.txt"
-Type: files; Name: "{app}\THIRD-PARTY-MW1.txt"
-Type: files; Name: "{app}\THIRD-PARTY-MW1989.txt"
-Type: files; Name: "{app}\av*.dll"
-Type: files; Name: "{app}\sw*.dll"
 #endif
 
 [Icons]
@@ -194,8 +177,10 @@ UninstalledAll=%1 was removed from your computer.%n%nYour settings, pilots and s
 UninstalledAll=%1 was removed from your computer.%n%nYour settings, pilots and saved games, and any MechWarrior 3 installed from your disc, are kept in %APPDATA%\BattleTech\MechWarrior 3. Delete that folder to remove them too.
 #endif
 
-#ifdef Alone
+#ifdef RemovesEarlier
 [Code]
+#endif
+#ifdef Alone
 // The family folder (the kit's DESIGN.md, Where a game lives, 2026-11-28). An earlier MechWarrior 3 alone (1.8.2 and
 // before) was registered under the launcher's AppId, for all users, in Program Files\MechWarrior 3 Rebuild (its old
 // default). Its folder holds mw3.exe and no mw3pm.exe (the launcher's own install has no mw3.exe; the old combined
@@ -222,6 +207,8 @@ var
   OwnPrev: String;      { this AppId's own earlier folder (its mode is this run's: UsePreviousPrivileges) }
   Notes: String;
 
+#endif
+#ifdef RemovesEarlier
 procedure Say(const S: String);
 begin
   Log('MechWarrior 3 Setup: ' + S);
@@ -272,6 +259,8 @@ begin
   Result := Copy(S, A, B - A + 1);
 end;
 
+#endif
+#ifdef Alone
 { Whether Dir is a whole folder path Windows takes: a drive's (X:\...) or a share's (\\server\share...), no control
   character and none of < > " | ? *, and no colon past the drive's. }
 function UsableFolderPath(const Dir: String): Boolean;
@@ -648,6 +637,8 @@ begin
   Result := SaveStringsToUTF8FileWithoutBOM(AddBackslash(Dir) + Mark, Lines, False);
 end;
 
+#endif
+#ifdef RemovesEarlier
 { A segment Windows reads as the folder itself or its parent: made only of dots, spaces and tabs (".", "..", "...",
   ". .", "..<tab>": Win32 drops a segment's trailing dots and spaces), or empty. }
 function DotsOnly(const Part: String): Boolean;
@@ -679,6 +670,8 @@ begin
   if not Result then Say('skipped a line of rebuild-files.sha256 that leaves its folder: ' + Rel);
 end;
 
+#endif
+#ifdef Alone
 // Old installs no uninstaller points to (re-kit docs/plan-old-installs.md; the kit's clear_old_installs at the
 // game's start is the same rule). A folder is cleared only when it is not this install's, not a registered
 // InstallLocation of either AppId, a real folder (never a link or junction), and holds Inno's unins000.dat or .exe: a
@@ -687,6 +680,8 @@ end;
 // before 1.8.0) the known-files table (tools/package/known-files.txt: every name and sum any earlier zip held). Never a
 // file in install\, music\ or video\ (the player's game files, rips and movies). A changed or unknown file stays and is
 // said on the finish page; a folder cleared whole is said in the log only.
+#endif
+#ifdef RemovesEarlier
 function IsLinkOrJunction(const Dir: String): Boolean;
 var
   F: TFindRec;
@@ -711,6 +706,8 @@ begin
   if IsWin64 and RegQueryStringValue(HKLM64, Key, 'InstallLocation', Loc) and (CompareText(RemoveBackslash(Loc), Dir) = 0) then Result := True;
 end;
 
+#endif
+#ifdef Alone
 // Where earlier Setups' folders are looked for: Program Files (64- and 32-bit) or the user's Programs ('pf64', 'pf32',
 // 'userpf'). A Setup twin (a stand-in AppId) looks only under /DOldInstallsRoot=<scratch>\<kind>, and nowhere
 // without it, so a check never touches a real install; '' is none.
@@ -749,6 +746,8 @@ begin
   Result := (CompareText(First, 'install') = 0) or (CompareText(First, 'music') = 0) or (CompareText(First, 'video') = 0);
 end;
 
+#endif
+#ifdef RemovesEarlier
 function SumOf(const Path: String): String;
 begin
   Result := '';
@@ -786,6 +785,8 @@ begin
   while (Length(Up) > Length(Dir)) and RemoveDir(Up) do Up := ExtractFileDir(Up);
 end;
 
+#endif
+#ifdef Alone
 procedure ClearOldInstall(const Dir: String; Proven: Boolean);
 var
   Text, Rel, Sum, Kept: String;
@@ -1072,6 +1073,8 @@ begin
   Say('a stopped Setup''s uninstaller without its list removed');
 end;
 
+#endif
+#ifdef RemovesEarlier
 // A line Want in Path, a small text file.
 function HasLine(const Path, Want: String): Boolean;
 var
@@ -1093,6 +1096,8 @@ begin
   if Result then Say(Exe + ' in ' + App + ' is another game''s own copy: left there');
 end;
 
+#endif
+#ifdef Alone
 // Files earlier versions shipped and this one doesn't, each by its exact name, once this version is all in. The
 // combined package's Pirate's Moon and MechWarrior 1 Remake: only while no copy of that game is installed here, and only
 // a file whose sum is one our Setups shipped (known-files.txt); any other is the player's or that game's and stays.
@@ -1176,5 +1181,54 @@ begin
   if not DeleteFile(AddBackslash(App) + Mark) then exit;
   if RemoveDir(App) then exit;
   RestoreMark(App);
+end;
+#endif
+
+#ifdef LauncherOnly
+// The games an earlier package carried (1.2.4 and before, or MechWarrior 3 alone under this AppId), once this version is
+// all in: the launcher would start an old one beside it (docs/launcher.md, Games on demand). As MechWarrior 3 alone's: a
+// game with a copy of its own here stays, and only a file whose sum is one our Setups shipped goes.
+procedure RemoveEarlierFiles();
+var
+  App, Text, Rel: String;
+  Lines: TStringList;
+  Mw3, Pm, Mw1: Boolean;
+  I: Integer;
+begin
+  // MechWarrior 3's shortcuts, from before the combined package became BattleTech; now its own Setup's.
+  if not RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#AloneKeyName}') and
+     not RegKeyExists(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#AloneKeyName}') then begin
+    DeleteFile(ExpandConstant('{autoprograms}\MechWarrior 3.lnk'));
+    DeleteFile(ExpandConstant('{autodesktop}\MechWarrior 3.lnk'));
+  end;
+  App := RemoveBackslash(ExpandConstant('{app}'));
+  Mw3 := not OthersCopy(App, '{#AloneKeyName}', 'mw3', 'MechWarrior 3', 'mw3.exe');
+  Pm := not OthersCopy(App, '{#PmKeyName}', 'pm', 'Pirate''s Moon', 'mw3pm.exe');
+  Mw1 := not OthersCopy(App, '{#Mw1KeyName}', 'mw1', 'MechWarrior 1 Remake', 'mw1.exe');
+  ExtractTemporaryFile('known-files.txt');
+  if not ReadUtf8File(ExpandConstant('{tmp}\known-files.txt'), Text) then exit;
+  Lines := TStringList.Create;
+  try
+    Lines.Text := Text;
+    for I := 0 to Lines.Count - 1 do begin
+      if (Length(Lines[I]) < 67) or (Lines[I][1] = '#') then continue;
+      Rel := TrimText(Copy(Lines[I], 66, MaxInt));
+      if not SafeRel(Rel) then continue;
+      if (Mw3 and ((CompareText(Rel, 'mw3.exe') = 0) or (CompareText(Rel, 'mw3import.exe') = 0) or (CompareText(Rel, 'mw3indeo.exe') = 0) or
+                   ((Pos('\', Rel) = 0) and (CompareText(ExtractFileExt(Rel), '.dll') = 0) and
+                    ((CompareText(Copy(Rel, 1, 2), 'av') = 0) or (CompareText(Copy(Rel, 1, 2), 'sw') = 0))))) or
+         (Pm and (CompareText(Rel, 'mw3pm.exe') = 0)) or
+         (Mw1 and ((CompareText(Rel, 'mw1.exe') = 0) or (CompareText(Copy(Rel, 1, 8), 'mw1data\') = 0) or
+                   (CompareText(Rel, 'README-MW1.txt') = 0) or (CompareText(Rel, 'THIRD-PARTY-MW1.txt') = 0))) then
+        if RemoveIfOurs(App, Rel, Copy(Lines[I], 1, 64)) = 1 then Say('an earlier version''s file removed: ' + Rel);
+    end;
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then RemoveEarlierFiles();
 end;
 #endif
