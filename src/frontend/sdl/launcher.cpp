@@ -703,6 +703,7 @@ class Launcher {
   bool auto_play_ = false;  // and then the game's button on the games screen (W13: an install no longer starts it)
   bool play_after_notes_ = false;  // the notes after an install: their OK starts the game
   bool pm_after_notes_ = false;    // ... Pirate's Moon (its notes, start_pm)
+  std::vector<std::string> left_out_;  // the setup just done: its warnings, for BEFORE YOU PLAY once (BT-244)
   bool from_files_ = false;        // the find screen opened by GAME FILES: a new pick goes back to the games
   std::function<void()> after_convert_;  // where the movies' conversion goes on to
   bool converted_ = false;               // tried once this start (a failure is not retried before the game)
@@ -3049,6 +3050,14 @@ void Launcher::use_pm(const std::string& dir, const std::string& summary) {
       fs::exists(own / "mw3-install.txt", ec))
     drop_earlier_copy(own, "Pirate's Moon copy");
   pm_refresh();
+  const std::vector<std::string> left = std::exchange(left_out_, {});
+  if (o_.pm && !left.empty()) {  // what the setup left out first; the notes' OK goes on
+    for (const std::string& w : left) std::printf("mw3: launcher: note: %s\n", w.c_str());
+    notes_ = left, play_after_notes_ = true, status_.clear();
+    screen_ = kNotes, layout();
+    if (auto_ok_) auto_ok_ = false, activate(kNotesOk);  // checks (MW3_LAUNCHER_PICK): pressed
+    return;
+  }
   if (o_.pm) {  // mw3pm's own start: on into the game with these files
     std::printf("mw3: launcher: Pirate's Moon at %s: on into the game\n", dir.c_str());
     choice_ = {LauncherChoice::kPlay, dir};
@@ -3288,6 +3297,7 @@ void Launcher::use_install(const std::string& dir, const std::string& version, c
       drop_earlier_copy(own, "copy");
   }
   notes_refresh();
+  const std::vector<std::string> left = std::exchange(left_out_, {});
   if (from_files_) {  // GAME FILES: back to the games, the new files in use
     from_files_ = false;
     screen_ = kMain, layout();
@@ -3296,6 +3306,9 @@ void Launcher::use_install(const std::string& dir, const std::string& version, c
   // W13 (2026-11-12): an install ends on the games, not in the game, so Pirate's Moon can be added
   // before playing either; the notes first when there are any, their OK back to the games. A plain mw3
   // start (setup_only: no games screen, only the find screen) goes on into the game as before.
+  for (const std::string& w : left)  // 1.0's data needs no note (launcher_notes)
+    if (w.find("official 1.2 patch") == std::string::npos && std::find(notes_.begin(), notes_.end(), w) == notes_.end())
+      std::printf("mw3: launcher: note: %s\n", w.c_str()), notes_.push_back(w);
   if (o_.setup_only && notes_.empty()) return play();
   if (!notes_.empty()) {
     play_after_notes_ = o_.setup_only, status_.clear();
@@ -3771,6 +3784,7 @@ void Launcher::finish_work() {
 #endif
   status_ = r.summary, status_good_ = r.ok;
   for (const std::string& w : r.warnings) status_ += " " + w;
+  if (kind == Work::kInstallIt && r.ok) left_out_ = r.warnings;
   if (files_pm_ && kind == Work::kInstallIt) {  // Pirate's Moon's own folder, never MW3's install=
     if (r.ok) return use_pm(r.install_dir, status_);
     screen_ = kSetupScreen, layout();
@@ -4009,7 +4023,7 @@ void Launcher::activate(int id) {
         start_game(true);
       } else if (play_after_notes_) {
         play_after_notes_ = false;
-        play();
+        o_.pm ? use_pm(pm_dir_, pm_in_use()) : play();
       } else {
         screen_ = kMain, layout();
       }

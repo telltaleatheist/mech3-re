@@ -136,6 +136,9 @@ disc: an empty video folder; dev 2's PC check) or the music, or its data is
 of an unknown version, the notes come first ("BEFORE YOU PLAY", one OK that
 starts the game; Escape as OK). They say what is missing (launcher_notes:
 "Your install has no movies (they stayed on the CD) and no music ...").
+What the setup itself left out, such as a music track the game can't play, is
+said there too, once, right after the setup (BT-244; Pirate's Moon's own start
+shows the notes only for that).
 
 | plate | shown | what it does |
 | --- | --- | --- |

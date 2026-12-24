@@ -6595,9 +6595,10 @@ std::string made_up_disc(const std::string& patch, const std::string& file) {
   return raw;
 }
 
-// BT-236: a first setup of the game started on its own takes the disc's music files the player can play, and goes on
-// into the game. The disc: a made-up image of the 1.2 patch's cabinet with a cue's tracks beside it.
-TEST(sdl_program_plain_start_takes_the_music_it_plays) {
+// BT-244: a first setup that leaves music tracks out says which on BEFORE YOU PLAY, once, then goes on into the game;
+// nothing left out, nothing said of it. The disc: a made-up image of the 1.2 patch's cabinet (so the notes always have
+// what it lacks) with a cue's tracks beside it.
+TEST(sdl_program_plain_start_says_which_tracks_the_setup_left_out) {
   namespace fs = std::filesystem;
   const std::string patch = std::string(MW3_GAME_DIR) + "/../patch-1.2/MechWarrior-3_Patch_Win_EN_Patch-12-US";
   if (!fs::exists(patch + "/data1.cab")) return;
@@ -6616,7 +6617,9 @@ TEST(sdl_program_plain_start_takes_the_music_it_plays) {
   put(dir + "/disc/x", "");
   const std::string raw = made_up_disc(patch, dir + "/disc/data.iso");
   put(dir + "/disc/d.bin", raw), put(dir + "/disc/t2.flac", "fLaC" + std::string(4000, 'x'));
-  put(dir + "/disc/whole.cue", "FILE \"d.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\nFILE \"t2.flac\" WAVE\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n");
+  put(dir + "/disc/t3.ape", "MAC " + std::string(4000, 'x'));
+  const std::string two = "FILE \"d.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\nFILE \"t2.flac\" WAVE\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n";
+  put(dir + "/disc/whole.cue", two), put(dir + "/disc/left.cue", two + "FILE \"t3.ape\" WAVE\n  TRACK 03 AUDIO\n    INDEX 01 00:00:00\n");
   const std::vector<std::pair<const char*, std::string>> env = {{"MW3_START_ONLY", "1"}, {"MW3_FIND_INSTALL", "1"}, {"MW3_ORIGINAL_CATALOG", ""},
                                                                 {"MW3_LAUNCHER_FRAMES", "1800"}, {"MW3_NO_IMPORT", "1"},
                                                                 {"MW3_CATALOG_URL", "file://" + dir + "/none.json"}};
@@ -6629,10 +6632,19 @@ TEST(sdl_program_plain_start_takes_the_music_it_plays) {
     unsetenv("MW3_LAUNCHER_PICK");
     return ok ? text(log) : "(failed)";
   };
-  const std::string wd = dir + "/wd", in = "mw3: start only: install " + wd + "/install", log = run(wd, "whole.cue");
-  std::printf("  the FLAC track taken %d, in the game %d\n", fs::is_regular_file(wd + "/music/track02.flac", ec), log.find(in) != std::string::npos);
-  EXPECT(log.find("left out") == std::string::npos && log.find(in) != std::string::npos);
-  EXPECT(fs::is_regular_file(wd + "/music/track02.flac", ec));
+  const std::string said = "note: Music track 3 is an APE file, which this game can't play. It was left out.\n", in = "mw3: start only: install ";
+  for (const bool left : {true, false}) {
+    const std::string wd = dir + (left ? "/wd" : "/wd2"), log = run(wd, left ? "left.cue" : "whole.cue");
+    const size_t at = log.find(said), notes = log.find("launcher: screen notes: OK");
+    std::printf("  %s: said %d, BEFORE YOU PLAY %d, in the game %d\n", left ? "a track left out" : "all taken", at != std::string::npos,
+                notes != std::string::npos, log.find(in + wd + "/install") != std::string::npos);
+    EXPECT((at != std::string::npos) == left && notes != std::string::npos && log.find(in + wd + "/install") != std::string::npos);
+    EXPECT(!left || (at < notes && log.find(said, at + 1) == std::string::npos && notes < log.find(in)));
+    EXPECT(fs::is_regular_file(wd + "/music/track02.flac", ec) && !fs::exists(wd + "/music/track03.ape", ec));
+    const std::string again = run(wd, nullptr);  // its next start: straight in
+    EXPECT(again.find(in + wd + "/install") != std::string::npos && again.find("left out") == std::string::npos && again.find("screen notes") == std::string::npos);
+    if (check::failures) std::printf("%s----\n%s", log.c_str(), again.c_str());
+  }
   for (const auto& [k, v] : env) unsetenv(k);
   if (!check::failures) fs::remove_all(dir, ec);
 }

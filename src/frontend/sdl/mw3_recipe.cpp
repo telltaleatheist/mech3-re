@@ -77,8 +77,7 @@ src::Found ours(rekit::Found k) {
 
 rekit::sdl::InstallResult from(const mech3::setup::Result& r) {
   rekit::sdl::InstallResult i;
-  i.ok = r.ok, i.cancelled = r.cancelled, i.summary = r.summary, i.install_dir = r.install_dir;
-  for (const std::string& w : r.warnings) i.summary += " " + w;
+  i.ok = r.ok, i.cancelled = r.cancelled, i.summary = r.summary, i.warnings = r.warnings, i.install_dir = r.install_dir;
   return i;
 }
 mech3::setup::ProgressFn to_ours(const rekit::sdl::ProgressFn& p) {
