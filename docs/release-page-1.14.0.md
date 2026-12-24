@@ -22,7 +22,8 @@ themselves.
   already set up.
 - **Music from a zipped disc image:** when the game and the music were in one `.bin` file, none was set up, and the game
   didn't say so; when only the music was in one file, its two tracks became one. Now every track is set up. If your copy
-  has no music, or one long track, pick the same `.zip` under GAME FILES, ADD FROM MY DISC.
+  has no music, or one long track, pick the same `.zip` with ADD FROM MY DISC: in the launcher it is under GAME FILES;
+  if you start the game on its own, hold Shift while it starts.
 - **Music in MP3, FLAC or Ogg files is used** when your disc image has it that way.
 - **Windows Setup:** if Windows shuts down while the game is updating, the game still works afterwards and simply
   updates again.

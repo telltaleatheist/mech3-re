@@ -27,10 +27,11 @@ with a real one. Please tell me how it feels.
   disc images played as white noise. It now plays as it should, also when it
   was already set up.
 - **Music from a zipped disc image.** When the game and the music were in one
-  `.bin` file, none was set up, and the game didn't say so. When only the
-  music was in one file, its two tracks became one. Now every track is set up.
-  If your copy has no music, or one long track, pick the same `.zip` under
-  GAME FILES, ADD FROM MY DISC. Music files you added yourself stay as they
+  `.bin` file, none was set up, and the game didn't say so. When only the music
+  was in one file, its two tracks became one. Now every track is set up. If
+  your copy has no music, or one long track, pick the same `.zip` with ADD FROM
+  MY DISC: in the launcher it is under GAME FILES; if you start the game on its
+  own, hold Shift while it starts. Music files you added yourself stay as they
   are.
 - **Music in MP3, FLAC or Ogg files is used** when your disc image has it that
   way. Before, setup turned it into noise.
