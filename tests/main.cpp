@@ -86,7 +86,12 @@ void on_crash(int sig) {
 #endif
 #endif
 
-int main() {
+int main(int argc, char** argv) {
+  // No arguments: a test's name given as one used to run the whole suite.
+  if (argc > 1) {
+    std::fprintf(stderr, "%s: unknown argument %s; nothing run. MW3_TEST=name picks the tests\n", argv[0], argv[1]);
+    return 2;
+  }
 #if defined(MW3_SDL_TESTS)
   // BT-26: SDL's real joystick backends off before any SDL start, so the tests see their virtual pads only, never a
   // player's pad plugged in (one picked as "the best ranked" was read, and its gyro switched on, once).
