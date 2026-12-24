@@ -1334,6 +1334,7 @@ int program(int argc, char** argv) {
   if (setup_only) {
     sdlfe::LauncherOptions lo;
     lo.setup_only = setup_only;
+    lo.hidden = a.hidden;
     lo.shot = a.launcher_shot, lo.screen = a.launcher_screen;
     lo.look_first = look_first;
     lo.offer_download = offer_download, lo.gone = gone, lo.game_folder = sdlfe::mw3_game_location().folder;

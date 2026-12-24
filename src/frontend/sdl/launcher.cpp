@@ -4318,6 +4318,7 @@ LauncherChoice Launcher::run() {
     std::fprintf(stderr, "mw3: launcher: no window (%s): straight to the game\n", SDL_GetError());
     return install_.ok ? LauncherChoice{LauncherChoice::kPlay, install_.dir} : LauncherChoice{};
   }
+  if (SDL_GetWindowFlags(win_) & SDL_WINDOW_HIDDEN) std::printf("mw3: launcher: its window is hidden\n");  // the checks
   // Drawn while its edge is dragged too: the system holds the loop below then (the Mac, Windows) and only asks for the
   // window's picture.
   SDL_AddEventWatch(&Launcher::exposed, this);
