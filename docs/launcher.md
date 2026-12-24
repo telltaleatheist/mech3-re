@@ -207,6 +207,17 @@ copy picked is copied in over the launcher's own earlier copy (
 pointing at a copy elsewhere still works; re-picking moves it in.
 `sdl_program_launcher_game_files_repicks`.
 
+The player's own files in our copy are kept (kit abe83a0, BT-200). A second setup leaves an added file where it was
+and puts a changed game file in `install/kept files`. Another copy chosen (`use_install`, `use_pm`, through
+`drop_earlier_copy`) removes our earlier copy with the kit's `remove_install`: what isn't the game's goes to
+`<write dir>/kept files/install`, and a copy with no list of its files (`rebuild-files.sha256`) is left whole. The
+find screen's INSTALL writes that list as `--setup --install` does. Tests:
+`sdl_program_setup_again_keeps_the_players_own_files`, `sdl_program_choosing_another_copy_keeps_the_players_own_files`.
+
+A game's own find screen (`setup_only`) never goes to the launcher's main screen nor starts the launcher's update
+check: on Linux with no Vulkan, BACK and TRY AGAIN under the Vulkan words did, and UPDATE there would have put the
+launcher in the game's place. Test: `sdl_program_find_screen_stays_the_games_after_the_vulkan_words`.
+
 Keys and a pad (`nav`): the arrows, Tab or the d-pad step through the
 plates (QUIT included), Enter, Space, A or Start press,
 Escape, B or Back go back. MW3_LAUNCHER_NAV (checks) feeds them as a list.

@@ -101,6 +101,7 @@ int unsetenv(const char* name) { return _putenv_s(name, ""); }
 #include "mech3/game_setup.h"
 #include "rekit/game_folder.h"
 #include "rekit/status.h"
+#include "rekit/manifest.h"
 #include "upgrades/settings/rumble.h"
 #include "upgrades/settings/upgrades.h"
 #include "frontend/sdl/sdl_platform.h"
@@ -10211,6 +10212,8 @@ TEST(sdl_program_launcher_game_files_repicks) {
     std::ofstream(d + "/wd/install/mw3-install.txt") << "test\n";
     std::ofstream(d + "/wd/install/video/intro.avi") << "x";
     std::ofstream(d + "/wd/mw3.cfg") << "install=" << d << "/wd/install\n";
+    std::string why;
+    rekit::write_manifest(d + "/wd/install", {}, nullptr, &why);  // what tells which files are the game's (BT-200)
   };
   const LauncherRun a = run_launcher_with("launcher_files_keys", "READY", nullptr, keys, own_copy, false);
   std::printf("GAME FILES by keys: focus %d, find screen %d\n", seen(a.log, "focus GAME FILES"),
@@ -12308,6 +12311,142 @@ void notes_fit_case(const char* bin, const char* name, const std::vector<std::st
   if (img) SDL_DestroySurface(img);
   fs::remove_all(dir, ec);
 }
+// The player's own files among the game's (BT-200, the kit's): a second setup keeps an added file where it is and a
+// changed one in "kept files"; another copy chosen (CHANGE, or Shift at a start) takes the rebuild's own earlier copy
+// away, never what the player put in it. Made-up files, read by mw3 itself.
+namespace own_files {
+std::string slurp_file(const std::string& p) {
+  std::ifstream f(p, std::ios::binary);
+  return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+}
+void put(const std::string& p, const std::string& text) {
+  std::error_code ec;
+  std::filesystem::create_directories(std::filesystem::path(p).parent_path(), ec);
+  std::ofstream(p, std::ios::binary) << text;
+}
+// A small copy an older rebuild made (its mark: copied in, never read in place). Its reader.zbd ends as the game's own
+// (source_map.cpp, reader_info): MechWarrior 3's version 1 eight bytes before the end, Pirate's Moon's 2 twelve before.
+#if defined(MW3_PM_SUITE)
+const std::string kReader = std::string("the game's reader") + std::string("\x02\0\0\0\0\0\0\0\0\0\0\0", 12);
+#else
+const std::string kReader = std::string("the game's reader") + std::string("\0\0\0\0\x01\0\0\0\0\0\0\0", 12);
+#endif
+void made_up_copy(const std::string& at) {
+  for (const char* n : {"zbd/interp.zbd", "Mech3.exe", "Mech3Msg.dll", "video/intro.avi"}) put(at + "/" + n, std::string("the game's ") + n);
+  put(at + "/zbd/reader.zbd", kReader);
+  put(at + "/mw3-install.txt", "x\n");
+}
+int run_mw3(const std::vector<std::string>& args, const std::string& log) {
+  int status = 0;
+  return waited(spawn_mw3(args, log), &status, 120) && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+}  // namespace own_files
+
+TEST(sdl_program_setup_again_keeps_the_players_own_files) {
+  using namespace own_files;
+  namespace fs = std::filesystem;
+  const std::string dir = std::string(MW3_TEST_TMP) + "/setup_again", src = dir + "/old copy", out = dir + "/wd/install";
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  OWN_HOME(own, dir + "/home");
+  made_up_copy(src);
+  fs::create_directories(dir + "/drives", ec);
+  setenv("MW3_FIND_INSTALL", "1", 1);  // no look for a copy on this computer, nor in its drives
+  setenv("MW3_DISC_DRIVES", (dir + "/drives").c_str(), 1);
+  const std::vector<std::string> ask = {"--setup", "--install", src, "--write-dir", dir + "/wd"};
+  EXPECT(run_mw3(ask, dir + "/first.log") == 0 && slurp_file(out + "/zbd/reader.zbd") == kReader);
+  EXPECT(fs::exists(out + "/rebuild-files.sha256", ec));
+  put(out + "/zbd/mine/skin.png", "my skin");
+  put(out + "/zbd/interp.zbd", "my own interp");
+  for (const char* round : {"second", "third"}) {
+    EXPECT(run_mw3(ask, dir + "/" + round + ".log") == 0);
+    const std::string kept = out + "/kept files/zbd/interp.zbd";
+    std::printf("  %s setup: added kept %d, changed kept %d\n", round, slurp_file(out + "/zbd/mine/skin.png") == "my skin", slurp_file(kept) == "my own interp");
+    EXPECT(slurp_file(out + "/zbd/mine/skin.png") == "my skin" && slurp_file(kept) == "my own interp");
+    EXPECT(slurp_file(out + "/zbd/interp.zbd") == "the game's zbd/interp.zbd");
+    const std::string list = slurp_file(out + "/rebuild-files.sha256");
+    EXPECT(list.find("reader.zbd") != std::string::npos && list.find("skin.png") == std::string::npos && list.find("kept files") == std::string::npos);
+  }
+  EXPECT(slurp_file(dir + "/second.log").find("kept in") != std::string::npos);  // said in its answer
+  // The game's own find screen's INSTALL writes the list too, for the next setup to tell the player's files by.
+  setenv("MW3_LAUNCHER_FRAMES", "900", 1);
+  setenv("MW3_CATALOG_URL", ("file://" + dir + "/none.json").c_str(), 1);  // nothing asked online
+  setenv("MW3_LAUNCHER_PICK", src.c_str(), 1);
+  run_mw3({"--setup", "--write-dir", dir + "/wd2", "--window", "640x480", "--nosound", "--no-import", "--hidden"}, dir + "/find.log");
+  std::printf("  the find screen's install: %d, its list %d\n", fs::exists(dir + "/wd2/install/zbd/reader.zbd", ec), fs::exists(dir + "/wd2/install/rebuild-files.sha256", ec));
+  EXPECT(fs::exists(dir + "/wd2/install/zbd/reader.zbd", ec) && fs::exists(dir + "/wd2/install/rebuild-files.sha256", ec));
+  for (const char* v : {"MW3_FIND_INSTALL", "MW3_DISC_DRIVES", "MW3_LAUNCHER_FRAMES", "MW3_CATALOG_URL", "MW3_LAUNCHER_PICK"}) unsetenv(v);
+  if (!check::failures) fs::remove_all(dir, ec);
+}
+
+TEST(sdl_program_choosing_another_copy_keeps_the_players_own_files) {
+  using namespace own_files;
+  namespace fs = std::filesystem;
+  const std::string dir = std::string(MW3_TEST_TMP) + "/choose_again", other = dir + "/Other Copy", install = dir + "/wd/install";
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  OWN_HOME(own, dir + "/home");
+  setenv("MW3_FIND_INSTALL", "1", 1);
+  setenv("MW3_START_ONLY", "1", 1);
+  setenv("MW3_LAUNCHER_FRAMES", "900", 1);
+  setenv("MW3_CATALOG_URL", ("file://" + dir + "/none.json").c_str(), 1);  // nothing asked online
+  setenv("MW3_LAUNCHER_PICK", other.c_str(), 1);
+  setenv("MW3_LAUNCHER_GO", "1", 1);
+  const auto again = [&](const char* log) {
+    const int code = run_mw3({"--choose-files", "--write-dir", dir + "/wd", "--window", "640x480", "--nosound", "--no-import", "--hidden"}, dir + "/" + log);
+    return code == 0 && slurp_file(dir + "/" + log).find("start only: install " + other) != std::string::npos;
+  };
+  made_up_copy(other);
+  fs::remove(other + "/mw3-install.txt", ec);  // the player's own: played where it is
+  const auto in_use = [&] {
+    made_up_copy(install);
+    put(dir + "/wd/mw3.cfg", "install=" + install + "\n");
+  };
+  // No list of which are the game's (an older rebuild's): left whole.
+  in_use();
+  put(install + "/zbd/mine/skin.png", "my skin");
+  EXPECT(again("no_list.log") && slurp_file(install + "/zbd/mine/skin.png") == "my skin" && fs::exists(install + "/Mech3.exe", ec));
+  EXPECT(slurp_file(dir + "/no_list.log").find("is no longer used: left: ") != std::string::npos);
+  // With one: the game's go, an added file and a changed one stay in "kept files".
+  fs::remove_all(install, ec);
+  in_use();
+  std::string why;
+  EXPECT(rekit::write_manifest(install, {}, nullptr, &why));
+  put(install + "/zbd/mine/skin.png", "my skin");
+  put(install + "/zbd/interp.zbd", "my own interp");
+  EXPECT(again("listed.log") && !fs::exists(install, ec));
+  const std::string kept = dir + "/wd/kept files/install/zbd/";
+  std::printf("  another copy: added kept %d, changed kept %d\n", slurp_file(kept + "mine/skin.png") == "my skin", slurp_file(kept + "interp.zbd") == "my own interp");
+  EXPECT(slurp_file(kept + "mine/skin.png") == "my skin" && slurp_file(kept + "interp.zbd") == "my own interp");
+  EXPECT(slurp_file(dir + "/listed.log").find("is no longer used: removed, 2 of the player's kept") != std::string::npos);
+  for (const char* v : {"MW3_FIND_INSTALL", "MW3_START_ONLY", "MW3_LAUNCHER_FRAMES", "MW3_LAUNCHER_PICK", "MW3_LAUNCHER_GO", "MW3_CATALOG_URL"}) unsetenv(v);
+  if (!check::failures) fs::remove_all(dir, ec);
+}
+
+// The game's own find screen never goes on to the launcher's main screen (every game, the launcher's own update): the
+// Vulkan words' BACK and TRY AGAIN did (Linux). BT-200.
+TEST(sdl_program_find_screen_stays_the_games_after_the_vulkan_words) {
+  using namespace own_files;
+  const std::string dir = std::string(MW3_TEST_TMP) + "/vulkan_find";
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  OWN_HOME(own, dir + "/home");
+  std::filesystem::create_directories(dir + "/wd", ec);
+  setenv("MW3_FIND_INSTALL", "1", 1);
+  setenv("MW3_VULKAN_CHECK", "nodriver", 1);
+  setenv("MW3_LAUNCHER_FRAMES", "30", 1);
+  setenv("MW3_LAUNCHER_NAV", "back", 1);
+  setenv("MW3_CATALOG_URL", ("file://" + dir + "/none.json").c_str(), 1);
+  run_mw3({"--setup", "--write-dir", dir + "/wd", "--window", "640x480", "--nosound", "--hidden"}, dir + "/a.log");
+  for (const char* v : {"MW3_FIND_INSTALL", "MW3_VULKAN_CHECK", "MW3_LAUNCHER_FRAMES", "MW3_LAUNCHER_NAV", "MW3_CATALOG_URL"}) unsetenv(v);
+  const std::string log = slurp_file(dir + "/a.log");
+  const size_t said = log.find("needs Vulkan graphics");
+  std::printf("  Vulkan said %d, the find screen after BACK %d, the launcher's main screen %d\n", said != std::string::npos,
+              log.find("screen find:", said) != std::string::npos, log.find("screen main:") != std::string::npos);
+  EXPECT(said != std::string::npos && log.find("screen find:", said) != std::string::npos);
+  EXPECT(log.find("screen main:") == std::string::npos && log.find("update check at the start") == std::string::npos);
+}
+
 #if defined(MW3PM_BIN)
 // Pirate's Moon's own find screen and checks (launcher split b6): what the launcher did for Pirate's Moon before
 // b6 is mw3pm's now, so these run against mw3pm (MW3PM_BIN, which the pm branch's suite defines), each with its own

@@ -1,7 +1,10 @@
 // MW3's setup calls in the launcher's Work types (launcher split b1); launcher_mw3_setup.h.
 #include "frontend/sdl/launcher_mw3_setup.h"
 
+#include <cstdio>
+
 #include "mech3/game_setup.h"
+#include "rekit/manifest.h"
 
 namespace sdlfe::mw3setup {
 
@@ -29,7 +32,12 @@ own::Result start_check(const std::string& dir, const std::string& write_dir, bo
 }
 own::Result install_from_source(const mech3::source::Found& found, const std::string& out_dir, const std::string& patch,
                                 const std::string& music_dir, const std::string& write_dir, const own::ProgressFn& progress) {
-  return ours(mech3::setup::install_from_source(found, out_dir, patch, music_dir, write_dir, theirs(progress)));
+  own::Result r = ours(mech3::setup::install_from_source(found, out_dir, patch, music_dir, write_dir, theirs(progress)));
+  // The record of the files, as the kit's install writes it: what a later setup tells the player's own files by (BT-200).
+  std::string why;
+  if (progress) progress(own::Progress{"Recording the files", 1, ""});
+  if (r.ok && !rekit::write_manifest(out_dir, {}, nullptr, &why)) std::printf("mw3: launcher: the record of the files could not be written: %s\n", why.c_str());
+  return r;
 }
 own::Result add_from_disc(const std::string& source, const std::string& video_dir, const std::string& music_dir,
                           const own::ProgressFn& progress) {

@@ -38,6 +38,8 @@
 #include "frontend/sdl/sdl_catalog.h"
 #include "frontend/sdl/sdl_games.h"
 #include "upgrades/update/games.h"
+#include "rekit/player_files.h"
+#include "rekit/sdl/controls_input.h"
 #include "rekit/sdl/setup_original.h"
 
 namespace sdlfe {
@@ -50,6 +52,18 @@ double ready_wait_ms() {
   return e ? std::atof(e) : 20000.0;
 }
 namespace fs = std::filesystem;
+
+// `own`, the rebuild's earlier copy of the game files, no longer pointed at: the game's go, the player's stay in
+// "kept files" beside it (the kit's, BT-200). One with no list of which are the game's is left whole.
+void drop_earlier_copy(const fs::path& own, const char* what) {
+  int kept = 0;
+  std::string why;
+  const std::string at = std::string("mw3: launcher: the earlier ") + what + " in " + own.string() + " is no longer used: ";
+  if (sdlfe::games::is_link(own)) std::printf("%sleft: it is a link\n", at.c_str());  // its mark is the target's: never removed through
+  else if (!rekit::remove_install(own.string(), "mw3-install.txt", &kept, &why)) std::printf("%sleft: %s\n", at.c_str(), why.c_str());
+  else std::printf("%sremoved%s\n", at.c_str(), kept ? (", " + std::to_string(kept) + " of the player's kept").c_str() : "");
+}
+
 // 16:9 (2026-11-08): a shot's size, and the layout's units (launcher_ui.h).
 constexpr int W = 854, H = 480;
 // ADD FROM MY DISC's line under its name: short enough for the plate at its font (it was cut in the middle).
@@ -2050,6 +2064,9 @@ void Launcher::watch_game() {
 }
 
 void Launcher::layout() {
+  // The main screen (every game, the launcher's own update) is mw3launcher's: a game's own find screen never goes there
+  // (Vulkan's BACK and TRY AGAIN did; BT-200).
+  if (o_.setup_only && o_.shot.empty() && screen_ == kMain) screen_ = kSetupScreen;
   if (screen_ == kMain || screen_ == kGamePage) kit_files_ = -1;
   if (screen_ == kMain) files_page_ = -1;
   else update_box_ = false;
@@ -3005,14 +3022,8 @@ void Launcher::use_pm(const std::string& dir, const std::string& summary) {
   const fs::path own = fs::path(pm_wd()) / "install";
   std::error_code ec;
   if (!pm_wd().empty() && !before.empty() && fs::equivalent(before, own, ec) && !fs::equivalent(dir, own, ec) &&
-      fs::exists(own / "mw3-install.txt", ec)) {
-    if (sdlfe::games::is_link(own)) {  // its mark is the target's: never removed through
-      std::printf("mw3: launcher: the earlier Pirate's Moon copy in %s is no longer used: left: it is a link\n", own.string().c_str());
-    } else {
-      std::printf("mw3: launcher: the earlier Pirate's Moon copy in %s is no longer used: removed\n", own.string().c_str());
-      fs::remove_all(own, ec);
-    }
-  }
+      fs::exists(own / "mw3-install.txt", ec))
+    drop_earlier_copy(own, "Pirate's Moon copy");
   pm_refresh();
   if (o_.pm) {  // mw3pm's own start: on into the game with these files
     std::printf("mw3: launcher: Pirate's Moon at %s: on into the game\n", dir.c_str());
@@ -3249,14 +3260,8 @@ void Launcher::use_install(const std::string& dir, const std::string& version, c
   for (const std::string& base : {o_.write_dir, o_.game_folder}) {
     if (base.empty()) continue;
     const fs::path own = fs::path(base) / "install";
-    if (!before.empty() && fs::equivalent(before, own, ec) && !fs::equivalent(dir, own, ec) && fs::exists(own / "mw3-install.txt", ec)) {
-      if (sdlfe::games::is_link(own)) {  // its mark is the target's: never removed through
-        std::printf("mw3: launcher: the earlier copy in %s is no longer used: left: it is a link\n", own.string().c_str());
-        continue;
-      }
-      std::printf("mw3: launcher: the earlier copy in %s is no longer used: removed\n", own.string().c_str());
-      fs::remove_all(own, ec);
-    }
+    if (!before.empty() && fs::equivalent(before, own, ec) && !fs::equivalent(dir, own, ec) && fs::exists(own / "mw3-install.txt", ec))
+      drop_earlier_copy(own, "copy");
   }
   notes_refresh();
   if (from_files_) {  // GAME FILES: back to the games, the new files in use
@@ -3861,6 +3866,7 @@ void Launcher::activate(int id) {
       vulkan_ = vulkan_check();
       std::printf("mw3: launcher: Vulkan checked again: %s\n", vulkan_ == Vulkan::kOk ? "found" : "still missing");
       if (vulkan_ != Vulkan::kOk) return show_vulkan();
+      if (o_.setup_only && have_files() && !o_.choose_again) return files_pm_ ? use_pm(pm_dir_, pm_in_use()) : play();
       status_ = "Vulkan found: MechWarrior 3 can start.", status_good_ = true;
       screen_ = kMain, layout();
       break;
@@ -4166,7 +4172,7 @@ LauncherChoice Launcher::run() {
   if (mw1_remake_) std::printf(", MechWarrior 1 %s", mw1_program_.empty() ? "unknown" : mw1_program_.c_str());
   std::printf("\n");
   start_games_check();
-  start_self_check();  // the launcher's own update, quietly (2026-11-23)
+  if (games_on_) start_self_check();  // the launcher's own update, quietly (2026-11-23)
   std::printf("mw3: launcher: art %.0f ms, font %.0f ms, the statuses and the install search %.0f ms\n", ms(t0, t_art),
               ms(t_art, t_font), ms(t_font, t_install));
   sounds_on_ = o_.sound && !shot;
@@ -4386,10 +4392,11 @@ LauncherChoice Launcher::run() {
           else if (k == SDLK_ESCAPE) a = kEscape;
         } else {
           const int b = e.gbutton.button;
+          const rekit::sdl::PadPress print = rekit::sdl::pad_press(e.gbutton.which, b);  // A and B as printed (BT-198)
           if (b == SDL_GAMEPAD_BUTTON_DPAD_DOWN || b == SDL_GAMEPAD_BUTTON_DPAD_RIGHT) a = kNext;
           else if (b == SDL_GAMEPAD_BUTTON_DPAD_UP || b == SDL_GAMEPAD_BUTTON_DPAD_LEFT) a = kPrev;
-          else if (b == SDL_GAMEPAD_BUTTON_SOUTH || b == SDL_GAMEPAD_BUTTON_START) a = kPress;
-          else if (b == SDL_GAMEPAD_BUTTON_EAST || b == SDL_GAMEPAD_BUTTON_BACK) a = kEscape;
+          else if (print == rekit::sdl::PadPress::kAccept || b == SDL_GAMEPAD_BUTTON_START) a = kPress;
+          else if (print == rekit::sdl::PadPress::kBack || b == SDL_GAMEPAD_BUTTON_BACK) a = kEscape;
         }
         nav(a == kNext ? 1 : a == kPrev ? -1 : a == kPress ? 2 : a == kEscape ? 3 : 0);
       }
