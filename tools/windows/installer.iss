@@ -48,6 +48,15 @@
 #define SharedAppIdSetting "{{" + SharedAppId + "}"
 #define SharedKeyName "{" + SharedAppId + "}_is1"
 #define AloneKeyName "{" + AloneAppId + "}_is1"
+; Pirate's Moon's and MechWarrior 1 Remake's own Setups (RemoveEarlierFiles); /D only for the install checks, as above.
+#ifndef PmAppId
+  #define PmAppId "797310CA-3FB8-4FBB-8D21-47E588714765"
+#endif
+#ifndef Mw1AppId
+  #define Mw1AppId "C33F5AC5-1EFA-4952-81EA-A76A9A48AF28"
+#endif
+#define PmKeyName "{" + PmAppId + "}_is1"
+#define Mw1KeyName "{" + Mw1AppId + "}_is1"
 
 [Setup]
 ; The same AppId every version: a new installer upgrades the old install in place. MechWarrior 3 alone has its own
@@ -112,7 +121,14 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 ; Never portable: the zip's portable.txt (and any user-data) stays out of the Setup (rekit/portable.h).
-Source: "{#Dist}\*"; DestDir: "{app}"; Excludes: "\portable.txt,\user-data"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The program last, so a Setup stopped part way (a shutdown) leaves the old game, which updates again
+; (docs/windows.md, A Setup stopped part way). A file MechWarrior 3 alone drops goes in RemoveEarlierFiles, by name.
+#ifdef Alone
+Source: "{#Dist}\*"; DestDir: "{app}"; Excludes: "\portable.txt,\user-data,\mw3.exe"; Flags: ignoreversion recursesubdirs createallsubdirs; BeforeInstall: MarkEarly
+#else
+Source: "{#Dist}\*"; DestDir: "{app}"; Excludes: "\portable.txt,\user-data,\{#Program}"; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
+Source: "{#Dist}\{#Program}"; DestDir: "{app}"; Flags: ignoreversion
 #ifdef Alone
 ; The files earlier Setups installed, by name and sum, for an old install with no record ([Code], ClearOldInstall).
 Source: "..\package\known-files.txt"; DestDir: "{tmp}"; Flags: dontcopy
@@ -127,18 +143,6 @@ Source: "..\package\known-files.txt"; DestDir: "{tmp}"; Flags: dontcopy
 Name: "{app}\install"; Permissions: users-modify; Check: IsAdminInstallMode
 Name: "{app}\video"; Permissions: users-modify; Check: IsAdminInstallMode
 Name: "{app}\music"; Permissions: users-modify; Check: IsAdminInstallMode
-#endif
-
-#ifdef Alone
-[InstallDelete]
-; MechWarrior 3 alone over the combined package: Pirate's Moon's program goes, so the launcher does not offer
-; an old one (its settings, %APPDATA%\BattleTech\Pirate's Moon, stay).
-Type: files; Name: "{app}\mw3pm.exe"
-; and MechWarrior 1 Remake's (its settings and saves, %APPDATA%\MicroProse\MechWarrior 1 Remake until its own move to BattleTech, stay).
-Type: files; Name: "{app}\mw1.exe"
-Type: filesandordirs; Name: "{app}\mw1data"
-Type: files; Name: "{app}\README-MW1.txt"
-Type: files; Name: "{app}\THIRD-PARTY-MW1.txt"
 #endif
 
 #ifndef Alone
@@ -210,6 +214,8 @@ const
   MarkWords = '# A game''s folder, made by a rebuild''s launcher or the game''s setup: its program and its game files.';
   RootRecord = '{userappdata}\BattleTech\battletech-root.txt';
 var
+  FolderPassed: String;  { the folder NextButtonClick's check let through }
+  EarlyMark, EarlyRootHad, Installed: Boolean;  { MarkEarly }
   OldDir, OldUninstaller, OldTasks: String;
   OldRoot: Integer;
   OldInPlace: Boolean;  { decided when the install starts: the folder picked is the earlier copy's }
@@ -527,7 +533,10 @@ begin
   Result := True;
   if CurPageID <> wpSelectDir then exit;
   Dir := RemoveBackslashUnlessRoot(WizardDirValue());
-  if (CompareText(Dir, OldDir) = 0) or (CompareText(Dir, OwnPrev) = 0) or MarkedForUs(Dir) or not HoldsAnything(Dir) then exit;
+  if (CompareText(Dir, OldDir) = 0) or (CompareText(Dir, OwnPrev) = 0) or MarkedForUs(Dir) or not HoldsAnything(Dir) then begin
+    FolderPassed := Dir;
+    exit;
+  end;
   { Logged, and a box a silent run (/SUPPRESSMSGBOXES) answers itself: a plain MsgBox waited for ever under /VERYSILENT
     with /DIR at such a folder (bt dev 2, case 7a). Result False ends that run with an error. }
   Say('refused: ' + Dir + ' already holds files that are not this game''s');
@@ -981,19 +990,171 @@ begin
   TidyOldDefault(ExpandConstant('{userpf}\') + OldDefaultName);
 end;
 
+// --- A Setup stopped part way (docs/windows.md); the same in every game's Setup but the folders and files named. ---
+// Before the first file, so the next Setup knows a stopped first install's folder. It names the game, no version.
+procedure MarkEarly();
+var
+  App: String;
+begin
+  App := ExpandConstant('{app}');
+  if EarlyMark or (CompareText(RemoveBackslash(App), RemoveBackslash(FolderPassed)) <> 0) or FileExists(AddBackslash(App) + Mark) then exit;
+  EarlyMark := True;
+  MarkFolder(App);
+end;
+
+// A Setup that failed and took its files back: the mark goes too, and the folders only it kept.
+procedure TakeEarlyMarkBack();
+var
+  App: String;
+begin
+  if not EarlyMark or Installed then exit;
+  App := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
+  if not OnlyMarkLeft(App) then exit;
+  DeleteFile(AddBackslash(App) + Mark);
+  if RemoveDir(App) and not EarlyRootHad then RemoveDir(ExtractFileDir(App));
+end;
+
+// Inno's name for a file it is writing: is-<5 to 10 letters and digits>.tmp.
+function StoppedName(const Name: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  if (Length(Name) < 12) or (Length(Name) > 17) or (Copy(Name, 1, 3) <> 'is-') or (Copy(Name, Length(Name) - 3, 4) <> '.tmp') then exit;
+  for I := 4 to Length(Name) - 4 do
+    if not (((Name[I] >= '0') and (Name[I] <= '9')) or ((Name[I] >= 'A') and (Name[I] <= 'Z'))) then exit;
+  Result := True;
+end;
+
+procedure RemoveStoppedIn(const Dir: String; Deep: Boolean);
+var
+  F: TFindRec;
+begin
+  if not FindFirst(Dir + '\*', F) then exit;
+  try
+    repeat
+      if F.Attributes and FILE_ATTRIBUTE_REPARSE_POINT <> 0 then continue;
+      if F.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then begin
+        if Deep and (F.Name <> '.') and (F.Name <> '..') then RemoveStoppedIn(Dir + '\' + F.Name, True);
+      end else if StoppedName(F.Name) then begin
+        if DeleteFile(Dir + '\' + F.Name) then Say('a stopped Setup''s file removed: ' + Dir + '\' + F.Name)
+        else Say('a stopped Setup''s file could not be removed: ' + Dir + '\' + F.Name);
+      end;
+    until not FindNext(F);
+  finally
+    FindClose(F);
+  end;
+end;
+
+// The program's own folders, never install\ or another the player fills.
+procedure RemoveStoppedFiles();
+var
+  App: String;
+begin
+  App := RemoveBackslash(ExpandConstant('{app}'));
+  RemoveStoppedIn(App, False);
+  RemoveStoppedIn(App + '\assets', True);
+  RemoveStoppedIn(App + '\licenses', True);
+end;
+
+// A stopped first install's uninstaller has an empty list (Inno fills it last): it can't run, and Inno would put a
+// second one beside it. Before an install only; a list there whose size can't be read is a good one.
+procedure RemoveDeadUninstaller();
+var
+  Un: String;
+  ListSize: Integer;
+begin
+  Un := RemoveBackslash(ExpandConstant('{app}')) + '\unins000';
+  if not FileExists(Un + '.exe') then exit;
+  if FileExists(Un + '.dat') and (not FileSize(Un + '.dat', ListSize) or (ListSize <> 0)) then exit;
+  if not DeleteFile(Un + '.exe') then exit;
+  DeleteFile(Un + '.dat');
+  Say('a stopped Setup''s uninstaller without its list removed');
+end;
+
+// A line Want in Path, a small text file.
+function HasLine(const Path, Want: String): Boolean;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+begin
+  Result := False;
+  if not LoadStringsFromFile(Path, Lines) then exit;
+  for I := 0 to GetArrayLength(Lines) - 1 do
+    if CompareText(TrimText(Lines[I]), Want) = 0 then Result := True;
+end;
+
+// Another game's own copy in App: its Setup's (either scope), the launcher's (its record there), or one unpacked there
+// that ran (that game's record of its program).
+function OthersCopy(const App, KeyName, Key, UserFolder, Exe: String): Boolean;
+begin
+  Result := IsRegisteredAt(App, KeyName) or HasLine(App + '\rebuild-game.txt', 'game=' + Key) or
+            HasLine(ExpandConstant('{userappdata}\BattleTech\') + UserFolder + '\rebuild-program.txt', 'program=' + App + '\' + Exe);
+  if Result then Say(Exe + ' in ' + App + ' is another game''s own copy: left there');
+end;
+
+// Files earlier versions shipped and this one doesn't, each by its exact name, once this version is all in. The
+// combined package's Pirate's Moon and MechWarrior 1 Remake: only while no copy of that game is installed here, and only
+// a file whose sum is one our Setups shipped (known-files.txt); any other is the player's or that game's and stays.
+procedure RemoveEarlierFiles();
+var
+  App, Text, Rel: String;
+  Lines: TStringList;
+  Pm, Mw1: Boolean;
+  I: Integer;
+begin
+  App := RemoveBackslash(ExpandConstant('{app}'));
+  DeleteFile(App + '\assets\launcher\plate.png');
+  DeleteFile(App + '\licenses\SDL3-3.4.12\LICENSE.txt');
+  RemoveDir(App + '\licenses\SDL3-3.4.12');
+  Pm := FileExists(App + '\mw3pm.exe') and not OthersCopy(App, '{#PmKeyName}', 'pm', 'Pirate''s Moon', 'mw3pm.exe');
+  Mw1 := (FileExists(App + '\mw1.exe') or DirExists(App + '\mw1data')) and
+         not OthersCopy(App, '{#Mw1KeyName}', 'mw1', 'MechWarrior 1 Remake', 'mw1.exe');
+  if not Pm and not Mw1 then exit;
+  ExtractTemporaryFile('known-files.txt');
+  if not ReadUtf8File(ExpandConstant('{tmp}\known-files.txt'), Text) then exit;
+  Lines := TStringList.Create;
+  try
+    Lines.Text := Text;
+    for I := 0 to Lines.Count - 1 do begin
+      if (Length(Lines[I]) < 67) or (Lines[I][1] = '#') then continue;
+      Rel := TrimText(Copy(Lines[I], 66, MaxInt));
+      if not SafeRel(Rel) then continue;
+      if (Pm and (CompareText(Rel, 'mw3pm.exe') = 0)) or
+         (Mw1 and ((CompareText(Rel, 'mw1.exe') = 0) or (CompareText(Copy(Rel, 1, 8), 'mw1data\') = 0) or
+                   (CompareText(Rel, 'README-MW1.txt') = 0) or (CompareText(Rel, 'THIRD-PARTY-MW1.txt') = 0))) then
+        if RemoveIfOurs(App, Rel, Copy(Lines[I], 1, 64)) = 1 then Say('an earlier version''s file removed: ' + Rel);
+    end;
+  finally
+    Lines.Free;
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  if CurStep = ssInstall then begin
+    EarlyRootHad := DirExists(ExtractFileDir(RemoveBackslashUnlessRoot(ExpandConstant('{app}'))));
+    RemoveStoppedFiles();
+    RemoveDeadUninstaller();
+  end;
   if CurStep <> ssPostInstall then exit;
+  Installed := True;
   if not FileExists(ExpandConstant('{app}\mw3.exe')) then begin
     Say('this install has no mw3.exe in ' + ExpandConstant('{app}') + ': nothing more done');
     exit;
   end;
+  RemoveEarlierFiles();
   WriteMark();
   WriteRoot();
   if (OldDir <> '') and not OldInPlace then MoveFromOld();
   if (OwnPrev <> '') and IsOldPlace(OwnPrev) then ClearOldInstall(OwnPrev, True);
   ClearOldInstalls();
   TidyOldDefaults();
+end;
+
+procedure DeinitializeSetup();
+begin
+  TakeEarlyMarkBack();
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -1007,6 +1168,7 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   App: String;
 begin
+  if CurUninstallStep = usUninstall then RemoveStoppedFiles();
   if CurUninstallStep <> usPostUninstall then exit;
   App := RemoveBackslash(ExpandConstant('{app}'));
   if not DirExists(App) or not FileExists(AddBackslash(App) + Mark) then exit;

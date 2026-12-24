@@ -61,6 +61,9 @@ def setup_files(iss, dist):
     for line in iss.read_text(encoding='utf-8').splitlines():
         m = re.match(r'\s*Source:\s*"\{#Dist\}\\\*"(.*)', line)
         if not m:
+            one = re.match(r'\s*Source:\s*"\{#Dist\}\\([^"*]+)"; DestDir: "\{app\}"', line)  # the program's own line, last (BT-217)
+            if one:
+                took |= {f for f in dist if f in (('mw3.exe', 'mw3launcher.exe') if one.group(1) == '{#Program}' else (one.group(1),))}
             continue
         ex = re.search(r'Excludes:\s*"([^"]*)"', m.group(1))
         patterns = ex.group(1).split(',') if ex else []
@@ -162,6 +165,11 @@ def main():
     for keep in ('mw3.exe', 'README.txt', 'assets\\launcher\\font.ttf', 'mods\\a mod\\portable.txt'):
         if keep not in took:
             bad.append(f'installer.iss: the Setup leaves out {keep}')
+
+    # BT-217: the program is the last file written, so a Setup stopped part way leaves the old game.
+    into = re.findall(r'(?m)^Source: "([^"]+)"; DestDir: "\{app\}"', INSTALLER.read_text(encoding='utf-8'))
+    if not into or into[-1] != r'{#Dist}\{#Program}':
+        bad.append(f'installer.iss: the last file is {into[-1:]}, not the program')
 
     if COMBINED and COMBINED.exists():
         check_combined(bad)
