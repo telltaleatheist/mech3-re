@@ -12447,6 +12447,31 @@ TEST(sdl_program_find_screen_stays_the_games_after_the_vulkan_words) {
   EXPECT(log.find("screen main:") == std::string::npos && log.find("update check at the start") == std::string::npos);
 }
 
+// A controller connected while the find screen works (a look at a copy, an install, the picker) is taken at once, not lost
+// with the other events left out then: its first press after moves the focus. BT-235; SDL's virtual one, in the program.
+TEST(sdl_program_find_screen_takes_a_controller_connected_while_it_works) {
+  using namespace own_files;
+  const std::string dir = std::string(MW3_TEST_TMP) + "/late_pad";
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  OWN_HOME(own, dir + "/home");
+  std::filesystem::create_directories(dir + "/wd", ec);
+  put(dir + "/not the game/readme.txt", "x");
+  const std::vector<std::pair<const char*, std::string>> env = {
+      {"MW3_FIND_INSTALL", "1"}, {"MW3_LAUNCHER_FRAMES", "60"}, {"MW3_LAUNCHER_FRAMES_HOLD", "checks"}, {"MW3_LAUNCHER_PAD", "1"},
+      {"MW3_LAUNCHER_PICK", dir + "/not the game"}, {"MW3_CATALOG_URL", "file://" + dir + "/none.json"},
+      {"SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1"}};  // a hidden window never has the focus
+  for (const auto& [k, v] : env) setenv(k, v.c_str(), 1);
+  run_mw3({"--setup", "--write-dir", dir + "/wd", "--window", "640x480", "--nosound", "--hidden"}, dir + "/a.log");
+  for (const auto& [k, v] : env) unsetenv(k);
+  const std::string log = slurp_file(dir + "/a.log");
+  const size_t at = log.find("pad: connected while it works"), pressed = log.find("pad: pressed down, focus ", at);
+  std::printf("  connected while it works %d; %s\n", at != std::string::npos,
+              pressed == std::string::npos ? "never pressed" : log.substr(pressed, log.find('\n', pressed) - pressed).c_str());
+  EXPECT(at != std::string::npos && pressed != std::string::npos);
+  EXPECT(log.find("pad: pressed down, focus nothing") == std::string::npos);
+}
+
 #if defined(MW3PM_BIN)
 // Pirate's Moon's own find screen and checks (launcher split b6): what the launcher did for Pirate's Moon before
 // b6 is mw3pm's now, so these run against mw3pm (MW3PM_BIN, which the pm branch's suite defines), each with its own

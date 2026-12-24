@@ -271,7 +271,9 @@ size and a larger window shows the same layout larger.
   from the install; without one, silent (no sounds of ours).
 - Mouse, keyboard (arrows, Enter, Escape) and a pad's d-pad and A/B.
 - Checks: `--launcher-shot` draws without a window (a software renderer);
-  `MW3_LAUNCHER_SHOT_SIZE=1708x960` at that size; `MW3_LAUNCHER_MOUSE` plays mouse
+  `MW3_LAUNCHER_SHOT_SIZE=1708x960` at that size; `MW3_LAUNCHER_PAD=1` connects a
+  virtual controller while the find screen works and presses its D-pad after
+  (BT-235); `MW3_LAUNCHER_MOUSE` plays mouse
   steps ("move 712,130;click 712,130;wheel -2;down 800,120;up 800,300").
 
 ## Pirate's Moon (2026-11-06)
@@ -1527,8 +1529,9 @@ release.
   carries a game (MW3 alone, `build/`) starts that one, as before; its card
   has no UPDATE (it updates with its package). The Windows Setup of the
   launcher alone removes an earlier package's game programs from its folder
-  (installer.iss, `LauncherOnly`), so an update from 1.2.4 does not keep
-  starting old copies; the Mac app and the AppImage are replaced whole.
+  once its own files are in (installer.iss, `LauncherOnly`), so an update from
+  1.2.4 does not keep starting old copies; a game with a copy of its own there
+  stays, and so does any file that isn't one our Setups shipped (BT-235); the Mac app and the AppImage are replaced whole.
 - **INSTALL FROM A DOWNLOADED FILE** (a game's page; ADD FROM FILE on the bottom row until 2026-11-24): a game's download from
   anywhere (a modder's build, no internet). A `SHA256SUMS` beside it is
   checked: a match installs, a mismatch is refused; without one the player

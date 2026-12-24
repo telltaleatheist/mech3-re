@@ -419,6 +419,7 @@ class Launcher {
   void sync_ui();
   void save_frame(const std::string& path);
   void mouse_steps();
+  void pad_steps();
   static bool SDLCALL exposed(void* user, SDL_Event* e) {
     auto* l = static_cast<Launcher*>(user);
     if (e->type == SDL_EVENT_WINDOW_EXPOSED && e->window.data1 == 1 && l->ren_ && l->win_ && SDL_GetWindowID(l->win_) == e->window.windowID)
@@ -2763,6 +2764,27 @@ void Launcher::mouse_steps() {
   if (v == "up" || v == "click") push(SDL_EVENT_MOUSE_BUTTON_UP);
 }
 
+// MW3_LAUNCHER_PAD (checks): a virtual controller connected while it works, its D-pad pressed down and let go after.
+void Launcher::pad_steps() {
+  static const bool on = SDL_getenv("MW3_LAUNCHER_PAD") != nullptr;
+  static SDL_Joystick* pad = nullptr;
+  static int step = 0;
+  if (!on || step > 2 || (screen_ == kWorking) != !pad) return;
+  if (!pad) {
+    SDL_VirtualJoystickDesc d;
+    SDL_INIT_INTERFACE(&d);
+    d.type = SDL_JOYSTICK_TYPE_GAMEPAD, d.naxes = 6, d.nbuttons = 15, d.name = "MW3_LAUNCHER_PAD";
+    pad = SDL_OpenJoystick(SDL_AttachVirtualJoystick(&d));
+    std::printf("mw3: launcher: pad: %s while it works\n", pad ? "connected" : "none");
+    if (!pad) step = 3;
+  } else if (step < 2) {
+    SDL_SetJoystickVirtualButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN, step++ == 0);
+  } else {
+    ++step;
+    std::printf("mw3: launcher: pad: pressed down, focus %s\n", focus_ >= 0 ? buttons_[focus_].log_name().c_str() : "nothing");
+  }
+}
+
 void Launcher::ask_file(int what, const SDL_DialogFileFilter* filters, int n) {
   {
     std::lock_guard<std::mutex> g(pick_.m);
@@ -4333,10 +4355,12 @@ LauncherChoice Launcher::run() {
   }
   while (!done_) {
     for (bool& f : status_fresh_) f = false;  // a status asked again when a panel's lines are made after now (b2)
+    pad_steps();
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
       SDL_ConvertEventToRenderCoordinates(ren_, &e);
       if (e.type == SDL_EVENT_QUIT) done_ = true;
+      if (e.type == SDL_EVENT_GAMEPAD_ADDED) SDL_OpenGamepad(e.gdevice.which);  // whatever it does then (BT-235); closed with the subsystem
       if (asking_ && !ask_shown_ && e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {  // the panel up (a sheet takes the focus)
         ask_shown_ = true;
         std::printf("mw3: launcher: the picker took the focus %.0f ms after it was asked for\n",
@@ -4378,8 +4402,6 @@ LauncherChoice Launcher::run() {
       } else if (e.type == SDL_EVENT_MOUSE_WHEEL) {  // the panels, the notes
         ui_.mouse_wheel(e.wheel.y);
         follow_ = screen_ == kMain;
-      } else if (e.type == SDL_EVENT_GAMEPAD_ADDED) {
-        SDL_OpenGamepad(e.gdevice.which);  // closed with the subsystem
       } else if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         // Keys and a pad alike: the arrows (and Tab) or the d-pad step through
         // the plates, Enter or A presses, Escape or B goes back.
