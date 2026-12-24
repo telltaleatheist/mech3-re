@@ -6726,7 +6726,7 @@ TEST(sdl_program_plain_start_downloads_the_original_files) {
 
 #if !defined(_WIN32) && MW3_HAVE_LIBARCHIVE
 // A plain start with no copy (BT-245): the find screen's own search looks where the served --search does, a disc in a
-// drive first, then a download in Downloads (a made-up home); Pirate's Moon's file under the download's name is passed over.
+// drive first, then a download in Downloads (a made-up home), on the work thread; Pirate's Moon's file under the download's name is passed over.
 TEST(sdl_program_plain_start_finds_a_download) {
   namespace fs = std::filesystem;
   const std::string mine = std::string(MW3_GAME_DIR) + "/../patch-1.2/MechWarrior-3_Patch_Win_EN_Patch-12-US/data1.hdr", other = std::string(MW3_GAME_DIR) + "/../pm-disc/iso/DATA1.HDR";
@@ -6777,6 +6777,7 @@ TEST(sdl_program_plain_start_finds_a_download) {
   std::printf("  another game's: offered %d; its own: offered %d; with a disc in a drive: the disc %d\n", has(wrong, plate),
               has(found, plate + name + " ("), has(disc, plate + "THE DISC ("));
   EXPECT(has(wrong, "install found: the find screen") && !has(wrong, plate) && has(wrong, picker));
+  EXPECT(has(wrong, "launcher: work: LOOKING AT YOUR GAME"));  // the window goes on while it looks
   EXPECT(has(found, plate + name + " (") && !has(found, picker));
   EXPECT(has(disc, plate + "THE DISC (") && !has(disc, picker));
   if (check::failures) std::printf("%s----\n%s----\n%s", wrong.c_str(), found.c_str(), disc.c_str());

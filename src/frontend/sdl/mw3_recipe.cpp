@@ -183,11 +183,15 @@ std::string in_use(const RecipePlaces& at) {
 }
 }  // namespace
 
-std::string mw3_find_source() {
+std::string mw3_find_source(const rekit::SourceProgress& progress) {
   const std::vector<mech3::setup::DiscSource> discs = mech3::setup::find_discs();
   if (!discs.empty()) return discs.front().path;
-  return rekit::find_download(download_hints(), [rules = contract_rules()](const std::string& p) {
-    const rekit::Found f = rekit::find_source(p, rules);
+  bool stopped = false;
+  return rekit::find_download(download_hints(), [&, rules = contract_rules()](const std::string& p) {
+    if (stopped) return false;
+    const std::string name = fs::path(p).filename().string();
+    const rekit::Found f = rekit::find_source(p, rules, [&](double at, const std::string&) { return !progress || progress(at, name); });
+    if (f.cancelled) return !(stopped = true);
     return f.kind != rekit::Found::kNothing && f.game == kId;
   });
 }

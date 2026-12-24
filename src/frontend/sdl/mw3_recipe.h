@@ -21,8 +21,9 @@ struct RecipePlaces {
 rekit::sdl::Game mw3_recipe(const RecipePlaces& places);
 // The search past an installed copy, the recipe's and the game's own find screen's alike (BT-245): MechWarrior 3's disc in a
 // drive, else a download of it in Downloads (rekit::find_download; on Windows and Linux the Desktop and Documents too).
-// "": none.
-std::string mw3_find_source();
+// "": none. `progress` as rekit::find_source's, with the file's name for the entry; false stops the search. A zip of
+// a disc image takes about a second to look into: the find screen runs this on its work thread.
+std::string mw3_find_source(const rekit::SourceProgress& progress = {});
 
 // What the player should know before playing with `install` (the status's notes): the start check's first, their
 // count in `once` (the status's notes_once: a launcher shows those once until they change), then launcher_notes'

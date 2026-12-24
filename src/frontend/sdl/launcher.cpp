@@ -310,7 +310,7 @@ struct Work {
   own::Result result;
   std::atomic<bool> cancel{false}, done{false};
   std::string title;
-  enum Kind { kOther, kLook, kInstallIt, kAddDisc, kConvert, kMoveData, kRemoveData, kUpdateDownload, kGameInstall, kGameFileCheck, kUninstall, kKitLook, kKitInstall, kGetOriginal } kind = kOther;  // a look, an install, ADD FROM MY DISC, the movies
+  enum Kind { kOther, kLook, kInstallIt, kAddDisc, kConvert, kMoveData, kRemoveData, kUpdateDownload, kGameInstall, kGameFileCheck, kUninstall, kKitLook, kKitInstall, kGetOriginal, kSearch } kind = kOther;  // a look, an install, ADD FROM MY DISC, the movies
   ~Work() {
     cancel = true;
     if (th.joinable()) th.join();
@@ -459,6 +459,7 @@ class Launcher {
   bool none_here_ = false, catalog_asked_ = false, allow_file_ = false;
   void look_at(const std::string& path);
   void search();
+  void found_none();
   void use_install(const std::string& dir, const std::string& version, const std::string& summary);
   bool data_elsewhere();
   void ask_move(const std::string& to);
@@ -3506,11 +3507,29 @@ void Launcher::search() {
       return look_at(found.path);
   }
 #if defined(MW3_GAME_FIND_SCREEN)
-  else if (const std::string source = mw3_find_source(); !source.empty()) {  // the recipe's search (BT-245)
-    look_at(source);
+  else {  // the recipe's search (BT-245), on the work thread: a zip of a disc image takes about a second
+    work_ = std::make_unique<Work>();
+    work_->kind = Work::kSearch;
+    work_->start("LOOKING AT YOUR GAME", [](const own::ProgressFn& f) {
+      own::Result r;
+      r.install_dir = mw3_find_source([&](double at, const std::string& name) {
+        r.cancelled = !f(own::Progress{"Looking into " + name, at, ""});
+        return !r.cancelled;
+      });
+      r.ok = !r.install_dir.empty();
+      r.summary = r.cancelled ? "The search was canceled." : r.ok ? "a copy to look at: " + r.install_dir : "no disc in a drive, no download";
+      return r;
+    });
+    screen_ = kWorking;
+    layout();
     return;
   }
 #endif
+  found_none();
+}
+
+// The search over with nothing found: the download asked about, or the picker.
+void Launcher::found_none() {
   if (catalog_asked_ || !offer_.empty()) {  // a player's own start (o_.offer_download): the question, not the picker
     none_here_ = true;
     status_ = !offer_.empty()    ? download_question()
@@ -3656,6 +3675,12 @@ void Launcher::finish_work() {
     downloaded_ = r.install_dir;
     auto_go_ = true;
     return look_at(downloaded_);
+  }
+  if (kind == Work::kSearch) {
+    if (r.ok) return look_at(r.install_dir);
+    if (!r.cancelled) return found_none();
+    status_ = r.summary, status_good_ = true, screen_ = kSetupScreen;
+    return layout();
   }
   if (kind == Work::kKitLook) return kit_looked(r);
   if (kind == Work::kKitInstall) {
