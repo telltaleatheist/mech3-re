@@ -150,8 +150,9 @@ tags in a `git bundle`.
 4. **Build every platform from those tags** (mech3-re's `tools/package`):
    - Mac: `tools/package/combined.sh mac <v> <pm v> --deps --mw1 <mw1 v>`
    - Windows (the PC): `tools\package\combined.cmd <v> <pm v> <mw1 v>`
-   - Linux (WSL on the PC, after Windows):
-     `tools/package/combined.sh linux <v> <pm v> build-deps/linux/prefix ../deps --mw1 <mw1 v>`
+   - Linux (WSL on the PC, after Windows), in the setup kit's Ubuntu 22.04 base, so that it starts on Ubuntu 22.04,
+     Debian 12 and newer (docs/linux.md, The system it is built on):
+     `BASE run tools/package/combined.sh linux <v> <pm v> build-deps/linux/prefix TOOLS --mw1 <mw1 v>`
 
    Each builds the four packages (the launcher, MW3 alone, PM alone, MW1
    Remake alone from `mw1/tools/package` on its tag) in `build-pkg/dist/<platform>/` and runs its

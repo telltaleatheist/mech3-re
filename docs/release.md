@@ -155,6 +155,7 @@ the game's path is built into the programs.
 
 ### Linux
 
+Both lines in the setup kit's Ubuntu 22.04 base (docs/linux.md, The system it is built on):
 `tools/deps/build_deps.sh linux` (JOBS=6 under WSL), then
 `tools/linux/make-appimage.sh build-deps/linux/prefix <tools dir>`
 (docs/linux.md) makes `build-linux-pkg/dist/MW3-Rebuild-<version>-x86_64.AppImage`.
@@ -263,7 +264,8 @@ Moon.app".
 
 - [ ] Each platform from the two tags, in clean worktrees of their own:
       `tools/package/combined.sh mac v1.1.0 pm-v1.0.2 --deps --mw1 <mw1 ref>` on the Mac,
-      `tools/package/combined.sh linux v1.1.0 pm-v1.0.2 PREFIX TOOLS --mw1 <mw1 ref>` in WSL
+      `tools/package/combined.sh linux v1.1.0 pm-v1.0.2 PREFIX TOOLS --mw1 <mw1 ref>` in WSL,
+      in the Ubuntu 22.04 base (docs/linux.md, The system it is built on)
       (PREFIX: `build-deps/linux/prefix`, the one with FFmpeg),
       `tools\package\combined.cmd v1.1.0 pm-v1.0.2 <mw1 ref>` on the PC (the mw1
       ref builds MW1 into the combined package; without it, none). Each makes the

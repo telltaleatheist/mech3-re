@@ -105,6 +105,28 @@ Vulkan, X11, Wayland and the audio servers stay the system's: SDL loads them
 at run time, and linuxdeploy's exclude list keeps them out. `APPIMAGE_EXTRACT_AND_RUN=1`
 runs the tools (and the AppImage) without FUSE, as in WSL or a container.
 
+### The system it is built on
+
+A program asks for the glibc and the C++ library it was built with, or newer: 1.14.0, built on Ubuntu 24.04, doesn't
+start on Ubuntu 22.04 or Debian 12. So a release is built in the setup kit's Ubuntu 22.04 base, a system in a folder
+(re-kit's `tools/linux/build_base.sh` and `docs/linux-base.md`, from its commit 6536f1f; a checkout of the kit's own
+until `extern/re-kit` is pinned that far):
+
+    BASE="<kit>/tools/linux/build_base.sh <folder> --show TOOLS"
+    <kit>/tools/linux/build_base.sh <folder> make <folder for its packages>        # once
+    $BASE run tools/deps/build_deps.sh linux                                       # the libraries too: never a prefix from 24.04
+    $BASE run tools/package/combined.sh linux <v> <pm v> build-deps/linux/prefix TOOLS --mw1 <mw1 v>
+    <kit>/tools/linux/build_base.sh <folder> check <each AppDir>                   # nothing newer than the base's glibc
+
+`check` doesn't say that a package starts. **Before a release, start each AppImage itself, not its unpacked folder,**
+hidden on clean copies of Ubuntu 22.04, Debian 12 and Ubuntu 24.04, not in the base, which has every library:
+
+    mw3 --hidden --nosound --install GAME --write-dir DIR --mission c1m1 --frames 60 --shot FILE.png
+    mw3pm --hidden --nosound --install GAME --write-dir DIR --mission PMMISSION --frames 60 --shot FILE.png
+    mw1 --hidden ...  (mw1/docs/RELEASING.md)
+
+The copies need a screen of their own for that (Xvfb) and a Vulkan driver (`mesa-vulkan-drivers`, drawing in software).
+
 **The launcher stays while the game runs, in an AppImage** (FIX (A),
 `Launcher::watch_game`; a player's report, reproduced 2026-11-04). Mounted
 through FUSE, the image is unmounted when its first process ends. The launcher
