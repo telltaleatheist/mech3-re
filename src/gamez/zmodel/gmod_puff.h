@@ -1,5 +1,6 @@
 #pragma once
 #include <cfloat>
+#include <cstddef>
 #include <cstdint>
 #include <list>
 #include <vector>

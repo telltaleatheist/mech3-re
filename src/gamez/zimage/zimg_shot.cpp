@@ -1,5 +1,6 @@
 #include "gamez/zimage/zimg_shot.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 
