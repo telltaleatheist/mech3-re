@@ -377,7 +377,9 @@ def make_vehicle(world, known, anim, reader_bytes, source, name, shown=None, hea
     lines.append(f'  Shown as {t["shown"][1] if t["shown"] else name}' + (f', health {plain(hp)}' if hp is not None else '') +
                  (f', weapon {gun}' if gun else ', no weapon') + '.')
     notes = ['Use the three files together: this gamez.zbd without this anim.zbd, or the other way round, gives a vehicle '
-             'that doesn\'t work or a mission that doesn\'t load.']
+             'that doesn\'t work or a mission that doesn\'t load.',
+             f'{name} still wears {source}\'s textures: repaint one and both change. To give it its own, put this gamez.zbd '
+             'in "Edit a world\'s models" on this page and choose "Give a vehicle its own textures".']
     if beam:
         notes.append(f'{gun} is a beam weapon. The original game crashes when a vehicle fires one, unless weapon patch '
                      '1.7.0 or later is installed. Our rebuild doesn\'t need the patch.')

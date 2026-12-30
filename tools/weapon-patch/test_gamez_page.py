@@ -11,11 +11,15 @@ run. After "Start over" the page must be exactly as a fresh one, and the next do
 
 Then each step of "Start over" is switched off in turn and the runs must catch it.
 
-    python3 tools/weapon-patch/test_gamez_page.py [--game GAME] [--chrome PROGRAM] [--no-breaks] [--turrets]
+    python3 tools/weapon-patch/test_gamez_page.py [--game GAME] [--chrome PROGRAM] [--no-breaks] [--turrets | --skin]
 
 --turrets runs the turret edit instead (BT-165), on c1's gamez.zbd and the game's reader.zbd: rbunk's ready-made guns,
 rbunk01 with its slit table changed, and a refusal; both downloads must be the bytes the page's code gives straight in
 Node, and the refusal shown in words. Its breaks switch off the form's steps.
+
+--skin runs "Give a vehicle its own textures" (BT-292) on a c1 with a myrmidon copied from the bulldog: the boxes and the
+beginning as they come, one texture more ticked, a beginning of one's own, and two refusals. The gamez.zbd and pictures.txt
+must be the page's code's, and the steps and entries on the page those of pictures.txt.
 
 GAME is the MW3 1.2 install (default: game/mw3-1.2 at the top of the repository); its zbd/t1/gamez.zbd is read, never
 changed. Needs Google Chrome or Chromium (run headless, with a profile of its own in a temporary folder) and Node 20.10
@@ -104,6 +108,25 @@ const base = 'http://127.0.0.1:' + port;
       await until(`window.__dl.length > ${n} && !window.__pending`, 'the download');
       return await js(`window.__dl[${n}].blob.arrayBuffer().then(async (b) => ({ name: window.__dl[${n}].name, size: b.byteLength,
         sha256: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', b))).map((x) => x.toString(16).padStart(2, '0')).join('') }))`);
+    },
+    async last(label) {  // another download's text
+      const n = await js('window.__dl.length');
+      await js(`${button(label)}.click()`);
+      await until(`window.__dl.length > ${n} && !window.__pending`, 'the download');
+      return await js(`window.__dl[${n}].blob.text().then((t) => ({ name: window.__dl[${n}].name, text: t }))`);
+    },
+    async tick(name, on) {
+      await js(`(() => { const b = document.querySelector('#gamez-edit .ge-choices input[value=${JSON.stringify(name)}]'); if (b.checked !== ${on}) b.click(); })()`);
+      return 'ticked';
+    },
+    async skin() {  // the form: the vehicles, the beginning, and each box
+      return await js(`(() => ({ vehicles: Array.from(document.getElementById('ge-vehicle').options).map((o) => o.value),
+        vehicle: document.getElementById('ge-vehicle').value, start: document.getElementById('ge-start').value,
+        boxes: Array.from(document.querySelectorAll('#gamez-edit .ge-choices input')).map((b) => [b.value, b.checked, b.disabled, b.parentNode.textContent]) }))()`);
+    },
+    async pictures() {
+      return await js(`(() => { const g = document.querySelector('#gamez-edit .ge-pictures'); return g && { rows: document.getElementById('ge-rows').value,
+        steps: Array.from(g.querySelectorAll('li')).map((x) => x.textContent), notes: Array.from(g.querySelectorAll('p')).map((x) => x.textContent) }; })()`);
     },
     async start_over() { await js(`${button('Start over')}.click()`); return 'started over'; },
     async set(id, value) {  // a box or list given a value, as typed or picked (its change event)
@@ -254,6 +277,74 @@ TURRET_BREAKS = [
 ]
 
 
+# c1 with a copied bulldog, by the page's code; then the --skin runs' downloads the same way.
+SKIN_WANT = r"""
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
+const [web, c1, mine, picks] = process.argv.slice(1);
+const Z = require(path.join(web, 'gamez-zbd.js')), E = require(path.join(web, 'gamez-edit.js'));
+Z.load(fs.readFileSync(path.join(web, 'mech3ax-gamez.wasm'))).then((z) => {
+  const w = E.worldFromFiles(z.unpack(new Uint8Array(fs.readFileSync(c1))));
+  E.copyNode(w, w.nodes.findIndex((n) => n.name === 'bulldog' && !n.parent_indices.length), 'myrmidon');
+  fs.writeFileSync(mine, z.pack(E.worldToFiles(w)));
+  process.stdout.write(JSON.stringify(JSON.parse(picks).map(([textures, start]) => {
+    const v = E.worldFromFiles(z.unpack(new Uint8Array(fs.readFileSync(mine)))), known = E.recognize(v);
+    const r = E.ownTextures(v, 'myrmidon', textures, start), b = z.pack(E.worldToFiles(v));
+    return { gamez: { size: b.length, sha256: crypto.createHash('sha256').update(b).digest('hex') }, names: r.pictures.map((p) => p.new),
+      text: E.picturesText(r.pictures, known), rows: E.manifestRows(r.pictures), steps: E.pictureSteps(r.pictures, known) };
+  })));
+}).catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def skin_runs(node, port, url, want):
+    """The textures' edit as a modder does it; `want` is SKIN_WANT's, from the untouched code."""
+    start = [['open'], ['drop', '/worlds/myrmidon.zbd', 'gamez.zbd'], ['set', 'ge-op', 'skin']]
+    end = [['go'], ['pictures'], ['last', 'Download pictures.txt'], ['download']]
+    plain = run(node, port, url, start + [['skin'], ['set', 'ge-vehicle', 'apc'], ['skin'], ['set', 'ge-vehicle', 'myrmidon'], ['skin']] + end +
+                [['set', 'ge-op', 'skin'], ['set', 'ge-vehicle', 'myrmidon'], ['skin'], ['start_over'], ['drop', '/worlds/myrmidon.zbd', 'gamez.zbd'], ['edit', 'copy', OTHER], ['pictures']])
+    more = run(node, port, url, start + [['tick', 'tanktrak', 'true'], ['tick', 'bulldog02', 'false'], ['set', 'ge-start', 'desert_']] + end)
+    refused = run(node, port, url, start + [['set', 'ge-start', 'rockcliff'], ['go'], ['set', 'ge-start', 'myrmidon']] +
+                  [['tick', t, 'false'] for t in ('bulldog01', 'bulldog02', 'bulldog03')] + [['go'], ['pictures']])
+    bad = [f'skin: {g["error"]}' for got in (plain, more, refused) for g in got if isinstance(g, dict) and 'error' in g]
+    if bad:
+        return bad
+
+    def need(ok, what):
+        if not ok:
+            bad.append('skin: ' + what)
+    form, apc, again = plain[3], plain[5], plain[7]
+    ticked = [b[0] for b in form['boxes'] if b[1]]
+    need(form['vehicle'] == 'myrmidon' and form['start'] == 'myrmidon' and 'bulldog' in form['vehicles'], f'the form starts as {form}')
+    need(ticked == ['bulldog01', 'bulldog02', 'bulldog03'] and form == again, f'ticked at the start: {ticked}')
+    need(form['boxes'][1][3] == ' bulldog02, 32 by 32, on the vehicle and its wreck. Also on bulldog', f'a box says {form["boxes"][1][3]!r}')
+    need(apc['start'] == 'apc_n' and [b[0] for b in apc['boxes'] if b[1]] == ['apc01'], f'the apc picked: {apc}')
+    own = [b for b in plain[14]['boxes'] if b[0].startswith('myrmidon')]
+    need(len(own) == 3 and all(b[2] and not b[1] and 'Already its own' in b[3] for b in own), f'the boxes after the edit: {own}')
+    need(plain[18] is None, 'the pictures\' steps are back after Start over and another edit')
+    for name, got, w in (('as it comes', plain[8:12], want[0]), ('with its own picks', more[6:10], want[1])):
+        said, page, text, zbd = got
+        need(not said, f'{name}: refused: {said}')
+        need({k: zbd[k] for k in ('size', 'sha256')} == w['gamez'], f'{name}: the gamez.zbd isn\'t the code\'s')
+        need(text == {'name': 'pictures.txt', 'text': w['text']}, f'{name}: pictures.txt isn\'t the code\'s')
+        need(page and page['rows'].strip() == w['rows'].strip() and page['steps'] == w['steps'] and
+             any('red and green' in n for n in page['notes']), f'{name}: the steps on the page aren\'t the code\'s')
+    need('already has pictures named rockcliff' in refused[4] and refused[4].endswith('Nothing was changed.'), f'rockcliff: {refused[4]!r}')
+    need('Pick at least one' in refused[9] and refused[9].endswith('Nothing was changed.') and refused[10] is None, f'nothing ticked: {refused[9]!r}')
+    return bad
+
+
+SKIN_BREAKS = [
+    ("      if (names.length) sel.value = names[names.length - 1];\n", "\n"),
+    ("      sel.addEventListener('change', fill);\n      fill();\n    }\n\n    function skinStep", "      fill();\n    }\n\n    function skinStep"),
+    ("cb.checked = t.tick;", "cb.checked = false;"),
+    ("cb.disabled = !n || t.cycles;", ""),
+    ("inp.ticks.filter(function (c) { return c.checked; })", "inp.ticks.filter(function (c) { return !c.disabled; })"),
+    (", value(inp.start));\n          pictures", ", null);\n          pictures"),
+    ("      if (pictures.length) skinStep(out);\n", "\n"),
+    ("guns = []; pictures = [];", "guns = [];"),
+]
+
+
 def find_chrome(given):
     for c in ([given] if given else []) + list(CHROMES):
         p = shutil.which(c) or (c if Path(c).is_file() else None)
@@ -364,6 +455,15 @@ BREAKS = [
 def turret_main(argv, game, chrome, node, tmp):
     shutil.copyfile(game / 'zbd' / 'c1' / 'gamez.zbd', tmp / 'worlds' / 'c1.zbd')
     shutil.copyfile(game / 'zbd' / 'reader.zbd', tmp / 'worlds' / 'reader.zbd')
+    skin = '--skin' in argv
+    if skin:
+        r = subprocess.run(['node', '-e', SKIN_WANT, str(WEB), str(tmp / 'worlds' / 'c1.zbd'), str(tmp / 'worlds' / 'myrmidon.zbd'),
+                            json.dumps([[None, None], [['bulldog01', 'bulldog03', 'tanktrak'], 'desert_']])],
+                           capture_output=True, text=True, timeout=600)
+        if r.returncode:
+            print(f'FAIL the page\'s code: {r.stderr.strip()[-300:]}')
+            return 1
+        want = json.loads(r.stdout)
     server = serve(tmp)
     proc, port = start_chrome(chrome, tmp / 'profile')
     try:
@@ -376,18 +476,23 @@ def turret_main(argv, game, chrome, node, tmp):
                 (d / 'gamez-edit.js').write_text(src)
             return f'http://127.0.0.1:{server.server_address[1]}/{folder}/index.html'
 
-        bad = turret_runs(node, port, page('web'), game)
+        def go(url):
+            return skin_runs(node, port, url, want) if skin else turret_runs(node, port, url, game)
+
+        bad = go(page('web'))
         for f in bad:
             print('FAIL', f)
         ok = 'rbunk, a changed slit table, a raised marker and two refusals: the downloads are the code\'s'
-        print(f'turrets: {ok if not bad else f"{len(bad)} failures"}')
+        if skin:
+            ok = f'{want[0]["names"]} and {want[1]["names"]}, two refusals: the downloads are the code\'s'
+        print(f'{"skin" if skin else "turrets"}: {ok if not bad else f"{len(bad)} failures"}')
         if bad or '--no-breaks' in argv:
             return 1 if bad else 0
         missed, src = [], (WEB / 'gamez-edit.js').read_text()
-        for k, old in enumerate(TURRET_BREAKS):
+        for k, old in enumerate(SKIN_BREAKS if skin else TURRET_BREAKS):
             old, new = old if isinstance(old, tuple) else (old, '\n')
             assert src.count(old) == 1, old
-            caught = turret_runs(node, port, page(f'tbreak{k}', src.replace(old, new)), game)
+            caught = go(page(f'tbreak{k}', src.replace(old, new)))
             print(f'break {old.strip()[:60]!r}: {"caught, " + str(len(caught)) + " failing" if caught else "MISSED"}')
             if not caught:
                 missed.append(old.strip()[:60])
@@ -407,7 +512,7 @@ def main(argv):
         return argv[argv.index(name) + 1] if name in argv else default
     game = Path(arg('--game', str(HERE.parents[1] / 'game' / 'mw3-1.2')))
     t1 = game / 'zbd' / 't1' / 'gamez.zbd'
-    if '--turrets' in argv:
+    if '--turrets' in argv or '--skin' in argv:
         t1 = game / 'zbd' / 'c1' / 'gamez.zbd'
     chrome, node = find_chrome(arg('--chrome')), find_node()
     for missing, what in ((not t1.is_file(), f'no {t1}'), (not chrome, 'no Chrome or Chromium'),
@@ -418,7 +523,7 @@ def main(argv):
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         (tmp / 'worlds').mkdir()
-        if '--turrets' in argv:
+        if '--turrets' in argv or '--skin' in argv:
             return turret_main(argv, game, chrome, node, tmp)
         shutil.copyfile(t1, tmp / 'worlds' / 't1.zbd')
         r = subprocess.run(['node', '-e', EDITED, str(WEB), str(t1), str(tmp / 'worlds' / 't1-bullets.zbd')],

@@ -14,6 +14,8 @@ test_gamez_edit.py):
     own_texture   a model gets its own texture slot: a new texture entry, a copy of its material, a copy of the
                   model, the node pointed at the copy. Shared materials and models are never edited.
     copy_node     a node and everything under it, copied under a new name (railgun.flt from hvy_gauss.flt).
+    own_textures  a vehicle gets its own materials and models under new texture names, wreck included; the pictures go
+                  in rimage.zbd by hand (pictures_text).
     weapon_look   a weapon's flyout node copied under a new name, with its own texture: both of the above.
     bigger_mg_bullets  the machine gun's tracer model replaced by a thin streak (mac_trc.flt's "tracer" from
                   ultra_trc.flt's "a").
@@ -40,14 +42,15 @@ FILES = check_gamez.FILES
 HERE = Path(__file__).resolve().parent
 
 
-def load_worlds():
-    """The game's worlds, from the table between /*WORLDS*/ and /*END*/ in web/gamez-edit.js."""
+def load_table(name):
+    """A table of web/gamez-edit.js, between /*<name>*/ and /*END*/."""
     js = (HERE / 'web' / 'gamez-edit.js').read_text()
-    start = js.index('/*WORLDS*/') + len('/*WORLDS*/')
+    start = js.index(f'/*{name}*/') + len(name) + 4
     return json.loads(js[start:js.index('/*END*/', start)])
 
 
-WORLDS = load_worlds()
+WORLDS = load_table('WORLDS')  # the game's worlds
+PICTURES = load_table('PICTURES')  # its vehicles' textures
 COPYABLE = ('Object3d', 'Lod')  # node classes whose data names no other node
 STREAK = {'verts': [(0.0, 0.0, 0.0), (0.1, 0.0, -1.6), (-0.1, 0.0, -1.6), (0.0, -0.1, -1.6), (0.0, 0.1, -1.6)],
           'mid_z': -0.8, 'diag': 0.83}
@@ -269,17 +272,25 @@ def own_texture(world, node, texture_name, only=None):
 
 
 def apply_texture(world, texture_name, picked, material_list):
+    return apply_textures(world, [texture_name], picked, [(mi, texture_name) for mi in material_list])
+
+
+def apply_textures(world, names, picked, material_list):
+    """New texture entries `names`; `material_list`: (a material, the name its copy uses); `picked`: the nodes whose
+    models are copied onto those materials."""
     nodes, models, mats, textures = world['nodes'], world['models'], world['materials'], world['textures']
-    changes, made = [], []
-    nt = len(textures)
-    textures.append({'name': texture_name})
-    changes.append(ch('textures.json', f'Added a new texture named {texture_name}',
-                      'A texture entry is only a name: the game looks the picture up by it. It is new, so nothing '
-                      'that uses another texture changes.', index=nt, field='name', new=texture_name,
-                      search=f'"name": "{texture_name}"'))
-    made.append({'kind': 'texture', 'name': texture_name, 'index': nt})
+    changes, made, numbers = [], [], {}
+    for texture_name in names:
+        nt = numbers[texture_name] = len(textures)
+        textures.append({'name': texture_name})
+        changes.append(ch('textures.json', f'Added a new texture named {texture_name}',
+                          'A texture entry is only a name: the game looks the picture up by it. It is new, so nothing '
+                          'that uses another texture changes.', index=nt, field='name', new=texture_name,
+                          search=f'"name": "{texture_name}"'))
+        made.append({'kind': 'texture', 'name': texture_name, 'index': nt})
     new_mat = {}
-    for mi in material_list:
+    for mi, texture_name in material_list:
+        nt = numbers[texture_name]
         m = copy.deepcopy(mats[mi])
         next(iter(m.values()))['texture_index'] = nt
         new_mat[mi] = len(mats)
@@ -322,6 +333,245 @@ def apply_texture(world, texture_name, picked, material_list):
         if t:
             changes.append(t)
     return {'changes': changes, 'made': made, 'notes': []}
+
+
+# ---- a vehicle's own textures (docs/vehicles.md, A new vehicle's own textures) ----
+
+def file_stem(t):
+    return stem(str(t.get('name', '')) if isinstance(t, dict) else '')
+
+
+def vehicles_in(world):
+    """The world's vehicles, by number: the models with no parent and a wreck of their own under them."""
+    nodes = world['nodes']
+    return [i for i, n in enumerate(nodes) if cls_of(n) in COPYABLE and not n['parent_indices'] and
+            any(nodes[k]['name'] == 'destroyed' or nodes[k]['name'].startswith('destroyed_') for k in subtree(world, i))]
+
+
+def textures_of_models(world):
+    """For each model, the materials its polygons use that have a texture, as (material, texture numbers)."""
+    out = []
+    for m in world['models']:
+        used = {}
+        for poly in m['polygons'] if isinstance(m, dict) else []:
+            for pm in poly['materials']:
+                mi = pm['material_index']
+                v = world['materials'][mi].get('Textured')
+                if mi not in used and v is not None:
+                    cycle = v.get('cycle')
+                    used[mi] = list(cycle['texture_indices']) if isinstance(cycle, dict) else [v['texture_index']]
+        out.append(used)
+    return out
+
+
+def vehicle_textures(world, vehicle):
+    """The textures the vehicle's model uses, by name: {'root', 'source' (the game's vehicle whose textures these are, or
+    None), 'textures': [{'name', 'healthy', 'wreck', 'others' (what else uses it), 'cycles', 'tick'}]}."""
+    nodes, textures = world['nodes'], world['textures']
+    root = resolve_node(world, vehicle, 'vehicle')
+    if root not in vehicles_in(world):
+        raise EditError(f'{where_is(world, root)} isn\'t a vehicle: a vehicle\'s model has no parent and has its wreck '
+                        'under it.')
+    of_model, found, others = textures_of_models(world), {}, {}
+    mine, wrecks = set(subtree(world, root)), set()
+    for i in mine:
+        if nodes[i]['name'] == 'destroyed' or nodes[i]['name'].startswith('destroyed_'):
+            wrecks.update(subtree(world, i))
+    for i, n in enumerate(nodes):
+        m = n.get('model_index', -1)
+        if cls_of(n) == 'Empty' or not isinstance(m, int) or not 0 <= m < len(of_model):
+            continue
+        top = i
+        if i not in mine:
+            seen = set()
+            while nodes[top]['parent_indices'] and top not in seen:
+                seen.add(top)
+                top = nodes[top]['parent_indices'][0]
+        for mi, numbers in of_model[m].items():
+            for t in numbers:
+                name = file_stem(textures[t])
+                if i in mine:
+                    f = found.setdefault(name, {'name': name, 'healthy': False, 'wreck': False, 'cycles': False})
+                    f['wreck' if i in wrecks else 'healthy'] = True
+                    f['cycles'] = f['cycles'] or isinstance(world['materials'][mi]['Textured'].get('cycle'), dict)
+                else:
+                    others.setdefault(name, set()).add('the map' if cls_of(nodes[top]) == 'World' else nodes[top]['name'])
+    source, vehicles = source_of(world, root, found), {nodes[i]['name'] for i in vehicles_in(world)}
+    out = []
+    for name in sorted(found):
+        f = found[name]
+        f['others'] = sorted(others.get(name, ()))
+        # A modder's own that only vehicles share: the copy of a vehicle that has its own already.
+        its = own_number(source, name) is not None if source else False
+        its = its or name not in PICTURES['sizes'] and all(o in vehicles for o in f['others'])
+        f['tick'] = bool(its and f['others'] and not f['cycles'])
+        out.append(f)
+    return {'root': root, 'source': source, 'textures': out}
+
+
+def source_of(world, root, found):
+    """The game's vehicle whose textures `found` are: all of its own; else (some replaced already) the one its model's
+    top part is named after, which a copy keeps; else the one with the most of its textures here, more than half."""
+    shares = {v: sum(1 for t in its if t in found) / len(its) for v, its in PICTURES['vehicles'].items()}
+    under = [world['nodes'][c]['name'] for c in world['nodes'][root]['child_indices']]
+    for v, share in shares.items():
+        if share == 1:
+            return v
+    for v in shares:
+        if 'veh_' + PICTURES['named'].get(v, v) in under:
+            return v
+    source, best = None, 0.5
+    for v, share in shares.items():
+        if share > best:
+            source, best = v, share
+    return source
+
+
+def own_number(source, name):
+    """The number of a texture named after the vehicle (bulldog02: 2), or None."""
+    m = re.fullmatch(re.escape(PICTURES['named'].get(source, source)) + '([0-9][0-9])', name)
+    return int(m.group(1)) if m else None
+
+
+def names_start(vehicle):
+    """What a vehicle's new textures' names begin with: its name, unless the game has pictures named that way."""
+    return vehicle + '_n' if vehicle in PICTURES['taken'] else vehicle
+
+
+def new_texture_names(world, got, picked, start):
+    """A name for each picked texture: a number that depends on the texture alone, so every world gives the same one."""
+    start = clean_name(world, start, 'texture', None)
+    if '.' in start:
+        raise EditError(f'"{start}": leave the "." out; the page adds the numbers and .tif.')
+    if start.lower() in PICTURES['taken']:
+        raise EditError(f'The game already has pictures named {start} and a number, and would show those. Let the new names '
+                        f'begin with something else, for example {start}_n.')
+    if len(start) + 2 > TABLE['texture_name']:
+        raise EditError(f'"{start}" is too long: with its two digits a texture\'s name can have {TABLE["texture_name"]} '
+                        'letters, so use a shorter beginning.')
+    taken = {file_stem(t).lower() for t in world['textures']}
+    source, out = got['source'], {}
+    rest = [t for t in PICTURES['vehicles'].get(source, []) if own_number(source, t) is None]
+    for t in picked:
+        n = own_number(source, t) if source else None
+        if n is None:
+            n = 21 + rest.index(t) if t in rest else 51
+            if t not in PICTURES['sizes'] and re.search('[0-9][0-9]$', t):  # a modder's own: its number again
+                n = int(t[-2:])
+        while f'{start}{n:02d}'.lower() in taken:
+            n = n + 1 if n > 50 else 51
+        if n > 99:
+            raise EditError(f'All the names from {start}51 to {start}99 are used in this world: let the new names begin '
+                            'with something else.')
+        out[t] = f'{start}{n:02d}'
+        taken.add(out[t].lower())
+    return out
+
+
+def own_textures(world, vehicle, picked=None, start=None):
+    """Give the vehicle its own copies of the materials and models that show the `picked` textures (None: the ones named
+    after it), under new texture names that begin with `start` (None: the vehicle's name). The pictures themselves go in
+    rimage.zbd by hand: report['pictures'] says which, picture_steps how."""
+    nodes, textures = world['nodes'], world['textures']
+    got = vehicle_textures(world, vehicle)
+    name = nodes[got['root']]['name']
+    by_name = {t['name']: t for t in got['textures']}
+    if picked is None:
+        picked = [t['name'] for t in got['textures'] if t['tick']]
+    picked = sorted(set(picked))
+    if not picked:
+        raise EditError(f'Pick at least one of {name}\'s textures.')
+    for t in picked:
+        if t not in by_name:
+            raise EditError(f'{name} has no texture named {t}.')
+        if by_name[t]['cycles']:
+            raise EditError(f'{t} is one of several pictures that {name} shows in turn; giving it one new picture would '
+                            'lose that, so this tool leaves it alone.')
+        if not by_name[t]['others']:
+            raise EditError(f'Only {name} uses {t}, so it is {name}\'s own already: change that picture itself.')
+    names = new_texture_names(world, got, picked, names_start(name) if start is None else start)
+    if len(textures) + len(names) > TABLE['most_textures']:
+        raise EditError(f'The world has {len(textures)} textures and the game takes at most {TABLE["most_textures"]}.')
+    materials, users = [], []
+    of_model = textures_of_models(world)
+    for i in model_bearing(world, got['root']):
+        mine = [mi for mi, numbers in of_model[nodes[i]['model_index']].items() if file_stem(textures[numbers[0]]) in names]
+        if mine:
+            users.append(i)
+        for mi in mine:
+            new = names[file_stem(textures[world['materials'][mi]['Textured']['texture_index']])] + '.tif'
+            if (mi, new) not in materials:
+                materials.append((mi, new))
+    report = apply_textures(world, [n + '.tif' for n in names.values()], users, materials)
+    report['pictures'] = [{'old': t, 'new': n, 'size': PICTURES['sizes'].get(t),
+                           'from': None if t not in PICTURES['sizes'] else 'rmechtex.zbd' if t in PICTURES['mech'] else 'rtexture.zbd'}
+                          for t, n in names.items()]
+    report['vehicle'] = name
+    return report
+
+
+def manifest_row(p):
+    """The picture's entry for manifest.json, as unzbd writes one, with the comma after it."""
+    w, h = p['size']
+    row = json.dumps({'name': p['new'], 'alpha': 'None', 'width': w, 'height': h, 'stretch': 'None', 'image_loaded': False,
+                      'alpha_loaded': False, 'palette_loaded': False, 'palette': 'None'}, indent=2)
+    return '\n'.join('    ' + x for x in row.split('\n')) + ',\n'
+
+
+def manifest_rows(pictures):
+    return ''.join(manifest_row(p) for p in pictures if p['size'])
+
+
+def picture_steps(pictures, known):
+    """How the pictures get into rimage.zbd with unzbd and rezbd, a list of steps in plain words."""
+    folder = known or 'world\'s'
+    files = [f for f in ('rtexture.zbd', 'rmechtex.zbd') if any(p['from'] == f for p in pictures)]
+    odd = [p for p in pictures if not p['size']]
+    where = {'rtexture.zbd': f'rtexture.zbd from the {folder} folder in it', 'rmechtex.zbd': 'rmechtex.zbd from the zbd folder'}
+    out = ['Put unzbd and rezbd in an empty folder, with a copy of rimage.zbd from the game\'s zbd folder' +
+           ''.join(f', and {where[f]}' for f in files) + '. rimage.zbd also holds the pictures of the cockpit displays and '
+           'the menus: if you have changed yours before, start from your changed one, or those changes are lost.',
+           'Open a command prompt in that folder and run: unzbd mw textures rimage.zbd rimage.zip' +
+           ''.join(f' and then: unzbd mw textures {f} {stem(f)}.zip' for f in files) +
+           '. Unzip each into a folder of its own name.']
+    for f in files:
+        out.append(f'Copy these pictures from the {stem(f)} folder into the rimage folder, under the new names: ' +
+                   ', '.join(f'{p["old"]}.png as {p["new"]}.png' for p in pictures if p['from'] == f) + '.')
+    for p in odd:
+        out.append(f'{p["old"]} isn\'t one of the game\'s own vehicle pictures, so this page doesn\'t know its size. Find '
+                   f'{p["old"]}.png where you put it before (rimage.zbd, if you followed these steps) and copy it into the '
+                   f'rimage folder as {p["new"]}.png. In that folder\'s manifest.json search for "name": "{p["old"]}", copy '
+                   f'that whole entry, from its {{ to its }} and the comma, and change the name in the copy to {p["new"]}.')
+    out.append('Paint the new pictures. Save them as PNG with no transparency (24-bit); rezbd refuses one with transparency. '
+               'Another size works too: each side 8, 16, 32, 64, 128 or 256, and the long side at most 8 times the short one.')
+    if len(odd) < len(pictures):
+        out.append('Open manifest.json in the rimage folder. Its second line is "texture_infos": [ and the entries below go '
+                   'right under that line, before everything else.')
+    out.append('If you changed a picture\'s size, change width and height in its entry too. rezbd doesn\'t compare them, and a '
+               'wrong one spoils the whole file without a word.')
+    out.append('Zip what is in the rimage folder: select all the files in it, not the folder itself. Call the zip new.zip, put '
+               'it beside rezbd and run: rezbd mw textures new.zip new.zbd')
+    out.append('Check it: run unzbd mw textures new.zbd check.zip. An error means that a width or height doesn\'t match its '
+               'picture. (Width and height the wrong way round give no error, but a scrambled picture.)')
+    out.append('Rename new.zbd to rimage.zbd and put it in the game\'s zbd folder (keep the original, renamed, to go back).')
+    return out
+
+
+SKIN_NOTES = ['A small red and green checkered square on the vehicle means the game didn\'t find the picture: rimage.zbd '
+              'doesn\'t have it yet, or its name is spelled another way. Nothing crashes, so you can put the edited gamez.zbd '
+              'and the new rimage.zbd in the game in any order.',
+              'The pictures go in once, for every world and every texture detail. The gamez.zbd is each world\'s own: do this '
+              'edit again on each world the vehicle is in, with the same textures ticked, and it gives the same names.']
+
+
+def pictures_text(pictures, known):
+    """pictures.txt: the steps, the entries to paste and what a missing picture looks like."""
+    parts = ['The pictures for the new textures', '']
+    parts += [f'{k + 1}. {s}' for k, s in enumerate(picture_steps(pictures, known))]
+    rows = manifest_rows(pictures)
+    if rows:
+        parts += ['', 'The entries for manifest.json:', '', rows.rstrip('\n')]
+    return '\n'.join(parts + [''] + SKIN_NOTES) + '\n'
 
 
 # ---- operation 2: copy a node ----
@@ -910,6 +1160,10 @@ def main(argv=None):
     s.add_argument('node')
     s.add_argument('texture')
     s.add_argument('--only', type=int, nargs='*')
+    s = sub.add_parser('skin', help='a vehicle\'s own textures: new names on its own copies of the materials and models')
+    s.add_argument('vehicle')
+    s.add_argument('--textures', nargs='*', help='which of its textures; without it, the ones named after it')
+    s.add_argument('--start', help='what the new names begin with; without it, the vehicle\'s name')
     s = sub.add_parser('copy')
     s.add_argument('node')
     s.add_argument('new_name')
@@ -946,6 +1200,8 @@ def main(argv=None):
             report = weapon_look(world, weapons, args.weapon, args.name, args.texture, args.only)
         elif args.op == 'texture':
             report = own_texture(world, node_arg(args.node), args.texture, args.only)
+        elif args.op == 'skin':
+            report = own_textures(world, node_arg(args.vehicle), args.textures, args.start)
         elif args.op == 'copy':
             report = copy_node(world, node_arg(args.node), args.new_name)
         elif args.op == 'turret':
@@ -986,7 +1242,11 @@ def main(argv=None):
         z.writestr('what-was-changed.txt', report_text(report))
         if report.get('entries'):
             z.writestr('turrets.txt', turrets_text(report['entries']))
+        if report.get('pictures'):
+            z.writestr('pictures.txt', pictures_text(report['pictures'], recognize(world)))
     print(report_text(report))
+    if report.get('pictures'):
+        print(pictures_text(report['pictures'], recognize(world)))
     problems, _ = check_gamez.check(out)
     for q in problems:
         print(f'{q["severity"]} {q["code"]} {q["file"]}: {q["text"]}')

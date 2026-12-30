@@ -2213,3 +2213,30 @@ always works wasn't found:
 `test_vehicle_load.py` (`mission_c1m2_new_vehicle_headless`, `new_vehicle_takes_an_older_save_headless`),
 `test_vehicle_bind.py` (0x0050a0e0 and 0x0050ae60 in the emulator), `test_vehicle_mission.py` (the lines for a
 mission, from every vehicle of every mission).
+
+## A vehicle's own textures (the weapons page, BT-292)
+
+A copied vehicle's nodes hold the source's models, so its materials and textures too. `edit_gamez.py`'s `own_textures` (and
+`ownTextures` in `web/gamez-edit.js`) adds texture entries, copies the materials that name the picked textures and the models
+that use them, and points the vehicle's nodes (the wreck's too) at the copies.
+
+**Where the pictures go.** The loader (0x00518ee0) asks list 0 (the world's texture library, then the mechs'), then list 1,
+`zbd\rimage.zbd`; a name in neither gets the 8 by 8 red and green placeholder. The world's library is another file for each world
+and for each texture detail (`rtexture.zbd`, `rtexture3`, `rtexture2`, `texture*` in software), so a picture there would have to go in
+all of them; in `rimage.zbd` it goes once. The rebuild asks in the same order. It has no texture upgrade for vehicles: mip levels
+and sampling are made from whatever picture is found.
+
+**The names.** 19 letters at most. The vehicle's name and two digits: the source's own number (`bulldog02` gives `myrmidon02`), 21 and
+up for its other textures by their place in the table, 51 and up for one the page doesn't know. The numbers never depend on the
+world, so one set of pictures serves all six. A beginning the game has pictures for is refused: `rtexture.zbd` is asked first and
+would give the game's.
+
+**The source** is the game's vehicle whose textures are all there, else the one the model's top part is named after
+(`veh_bulldog`, which a copy keeps), else the one with more than half of its textures there.
+
+**mech3ax.** `rezbd` takes width and height from `manifest.json`, not from the picture, and writes a file nobody can read when they
+differ; `unzbd` on the result shows it, except for the two swapped. The steps say so.
+
+**Tests.** `test_vehicle_skin.py` (the two tools, made-up worlds and the game's), its `--load` (0x00518ee0 in the emulator against the
+rebuild; `mission_c1m2_vehicle_textures_headless`: the new tank and its wreck drawn with the new pictures, the bulldogs' the same
+bytes as in the game as it ships), `test_gamez_page.py --skin` (the page in Chrome).

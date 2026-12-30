@@ -367,7 +367,9 @@
     lines.push('  Shown as ' + (t.shown ? t.shown.s : name) + (t.health ? ', health ' + plain(t.health.v) : '') +
       (gun ? ', weapon ' + gun : ', no weapon') + '.');
     var notes = ['Use the three files together: this gamez.zbd without this anim.zbd, or the other way round, gives a ' +
-      'vehicle that doesn\'t work or a mission that doesn\'t load.'];
+      'vehicle that doesn\'t work or a mission that doesn\'t load.',
+      name + ' still wears ' + source + '\'s textures: repaint one and both change. To give it its own, put this gamez.zbd ' +
+      'in "Edit a world\'s models" on this page and choose "Give a vehicle its own textures".'];
     if (beam) notes.push(beamNote(gun));
     return { anim: writeAnim(a), reader: out, text: lines.concat([''], notes).join('\n') + '\n', notes: notes, beam: beam,
              type: name, map: r.map };

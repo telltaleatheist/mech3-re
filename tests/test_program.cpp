@@ -25,6 +25,7 @@
 #endif
 #include <set>
 #include <unordered_map>
+#include <sstream>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -24802,6 +24803,163 @@ TEST(mission_c1m2_new_vehicle_headless) {
   EXPECT(dead_healthy == 0 && dead_wreck == 1 && dead_dbase == 1 && others_wrecked == 0);
   EXPECT(dog_healthy == 0 && dog_wreck == 1);
   EXPECT(chain_live == 0 && chain_len > 0);
+  vehicle_run_reset();
+}
+
+// A new vehicle with textures of its own (BT-292; docs/vehicles.md, A new vehicle's own textures) in c1m2, with a device
+// that keeps what it is given: MW3_SKIN_WANT names each texture and the one color its picture in rimage.zbd was made
+// of ("myrmidon01=ff0000 ..."), MW3_SKIN_HEALTHY and MW3_SKIN_WRECK the ones the vehicle and its wreck show. The
+// bulldogs show none of them, nor what they show changed.
+TEST(mission_c1m2_vehicle_textures_headless) {
+  const char* mod = std::getenv("MW3_SKIN_MOD");
+  const char* want_text = std::getenv("MW3_SKIN_WANT");
+  const char* healthy_want = std::getenv("MW3_SKIN_HEALTHY");
+  const char* wreck_want = std::getenv("MW3_SKIN_WRECK");
+  if (!have_game() || !mod || !*mod || !want_text || !healthy_want || !wreck_want) {
+    std::printf("  MW3_SKIN_MOD not set: skipped (tools/weapon-patch/test_vehicle_skin.py sets it)\n");
+    return;
+  }
+  struct Gpu : platform::Render3D {
+    std::vector<uint32_t> hash, color;  // by handle: all its bytes, and its color when it is all one, else ~0
+    std::set<int32_t> drawn;
+    int32_t create_texture(int w, int h, const uint8_t* rgba, uint8_t) override {
+      uint32_t sum = 2166136261u, first = 0;
+      bool one = true;
+      for (int i = 0; i < w * h; ++i) {
+        const uint32_t c = static_cast<uint32_t>(rgba[4 * i]) << 16 | static_cast<uint32_t>(rgba[4 * i + 1]) << 8 | rgba[4 * i + 2];
+        if (i == 0) first = c;
+        one = one && c == first;
+        sum = (sum ^ c) * 16777619u;
+      }
+      hash.push_back(sum), color.push_back(one ? first : 0xffffffffu);
+      return static_cast<int32_t>(hash.size()) - 1;
+    }
+    void release_texture(int32_t) override {}
+    void update_texture(int32_t, int, int, const uint8_t*) override {}
+    void set_viewport(int, int, int, int) override {}
+    void clear(bool, uint8_t, uint8_t, uint8_t) override {}
+    void begin_scene() override {}
+    void end_scene() override {}
+    void draw(platform::Primitive, const platform::TLVertex*, int, const platform::DrawState& s) override { drawn.insert(s.texture); }
+    void set_fog_color(uint8_t, uint8_t, uint8_t) override {}
+    void present() override {}
+  };
+  using Shown = std::map<std::string, int32_t>;  // a texture's name and its handle on the device
+  const std::function<void(const zcls::Node*, bool, Shown*, Shown*)> walk = [&](const zcls::Node* n, bool wreck, Shown* healthy, Shown* wrecked) {
+    wreck = wreck || std::strncmp(n->name(), "destroyed", 9) == 0;
+    if (n->model && n->model->polygons)
+      for (uint32_t i = 0; i < n->model->count(0x10); ++i) {
+        const zmod::Material* m = n->model->polygons[i].material;
+        if (!m || !(m->flags & 1) || !m->texture) continue;
+        const auto* t = static_cast<const zvid::D3DTexture*>(m->texture->surface);
+        (*(wreck ? wrecked : healthy))[m->texture->name] = t ? t->handle : -1;
+      }
+    for (int32_t i = 0; i < n->child_count(); ++i) walk(n->children[i], wreck, healthy, wrecked);
+  };
+  auto words = [](const char* t) {
+    std::set<std::string> out;
+    std::istringstream in(t);
+    for (std::string w; in >> w;) out.insert(w);
+    return out;
+  };
+  struct Run {
+    Shown healthy, wreck, dog_healthy, dog_wreck;
+    std::map<std::string, uint32_t> hash, color;
+    std::set<std::string> drawn, drawn_wreck;
+  };
+  SavedMounts keep;
+  FakeWindow window;
+  FakeAlert alert;
+  FakeClock clock;
+  FakeScreen screen;
+  platform::SilentSoundOutput sound;
+  mech3::MountFiles files;
+  auto play = [&](bool changed) {
+    Run r;
+    Gpu gpu;
+    mech3::Platform p;
+    p.window = &window, p.alert = &alert, p.clock = &clock, p.movie_clock = &fast_movie_clock(), p.screen = &screen, p.sound = &sound, p.files = &files;
+    p.render = &gpu;
+    zutl::mounts() = zutl::Mounts{};
+    zutl::mount(MW3_GAME_DIR);
+    if (changed) zutl::mount_front(std::string(mod) + "/");
+    zutl::set_write_dir(temp_dir("mission_vehicle_textures_write"));
+    vehicle_run_reset();
+    {
+      VehicleRun run(p, 2);
+      int frames = 0;
+      void* mine = nullptr;
+      auto drawn = [&](std::set<std::string>* to, const Shown& of) {
+        for (const auto& [name, handle] : of)
+          if (gpu.drawn.count(handle)) to->insert(name);
+      };
+      run.engine.on_present = [&](int) {
+        if (run.app.current() != &mech3::states().core) return;
+        ++frames;
+        if (frames == 3) {
+          for (const uint32_t h : mech3::ai::entity_list()) {
+            void* o = run.engine.object_of(h);
+            if (!mech3::is_program_vehicle(o)) continue;
+            const std::string name = mech3::program_vehicle_name(o);
+            const auto* node = static_cast<const zcls::Node*>(mech3::program_vehicle_node(o));
+            if (name == "myrmidon_01") mine = o, walk(node, false, &r.healthy, &r.wreck);
+            if (name == "bulldog_01") walk(node, false, &r.dog_healthy, &r.dog_wreck);
+          }
+          for (const Shown* s : {&r.healthy, &r.wreck, &r.dog_healthy, &r.dog_wreck})
+            for (const auto& [name, handle] : *s)
+              if (handle >= 0) r.hash[name] = gpu.hash[static_cast<size_t>(handle)], r.color[name] = gpu.color[static_cast<size_t>(handle)];
+        }
+        if (!mine) return;
+        if (frames % 10 == 5) mech3::chain_player_near(mech3::program_vehicle_node(mine), 30.0f);
+        if (frames == 10) gpu.drawn.clear();
+        if (frames == 40) {
+          drawn(&r.drawn, r.healthy);
+          mech3::program_vehicle_kill(mine, mech3::mech_mission_player(), "AC10");
+        }
+        if (frames == 45) gpu.drawn.clear();
+        if (frames == 75) drawn(&r.drawn_wreck, r.wreck);
+      };
+      CountingPump pump;
+      pump.limit = 3000;
+      pump.stop = [&] { return frames >= (changed ? 80 : 5); };
+      run.app.run(pump);
+    }
+    zvid::set_render3d(nullptr);
+    return r;
+  };
+  const Run stock = play(false), with = play(true);
+  std::map<std::string, uint32_t> want;
+  for (const std::string& w : words(want_text)) want[w.substr(0, w.find('='))] = static_cast<uint32_t>(std::strtoul(w.c_str() + w.find('=') + 1, nullptr, 16));
+  auto names = [](const Shown& s) {
+    std::set<std::string> out;
+    for (const auto& [name, handle] : s) out.insert(name);
+    return out;
+  };
+  auto line = [](const std::set<std::string>& s) {
+    std::string out;
+    for (const std::string& x : s) out += " " + x;
+    return out;
+  };
+  std::printf("  myrmidon_01 shows%s; its wreck%s\n  drawn:%s; the wreck:%s\n", line(names(with.healthy)).c_str(), line(names(with.wreck)).c_str(),
+              line(with.drawn).c_str(), line(with.drawn_wreck).c_str());
+  std::printf("  bulldog_01 shows%s; its wreck%s\n", line(names(with.dog_healthy)).c_str(), line(names(with.dog_wreck)).c_str());
+  EXPECT(names(with.healthy) == words(healthy_want));
+  EXPECT(names(with.wreck) == words(wreck_want));
+  int own = 0, own_drawn = 0, own_wreck = 0;
+  for (const auto& [name, color] : want) {
+    const auto it = with.color.find(name);
+    std::printf("  %s: color %06x, wanted %06x\n", name.c_str(), it == with.color.end() ? 0xffffffffu : it->second, color);
+    own += it != with.color.end() && it->second == color;
+    own_drawn += with.drawn.count(name) != 0, own_wreck += with.drawn_wreck.count(name) != 0;
+    EXPECT(!with.dog_healthy.count(name) && !with.dog_wreck.count(name));
+  }
+  EXPECT(!want.empty() && own == static_cast<int>(want.size()));
+  EXPECT(own_drawn > 0 && own_wreck > 0);
+  EXPECT(!stock.dog_healthy.empty() && !stock.dog_wreck.empty());
+  EXPECT(names(stock.dog_healthy) == names(with.dog_healthy) && names(stock.dog_wreck) == names(with.dog_wreck));
+  int changed = 0;
+  for (const auto& [name, hash] : stock.hash) changed += !with.hash.count(name) || with.hash.at(name) != hash;
+  EXPECT(changed == 0);
   vehicle_run_reset();
 }
 

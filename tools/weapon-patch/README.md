@@ -392,6 +392,7 @@ changed, where and why (`what-was-changed.txt`, also in the zip):
     python tools/weapon-patch/edit_gamez.py gamez.zip -o out.zip copy hvy_gauss.flt railgun.flt
     python tools/weapon-patch/edit_gamez.py gamez.zip -o out.zip bullets
     python tools/weapon-patch/edit_gamez.py gamez.zip -o out.zip turret rbunk
+    python tools/weapon-patch/edit_gamez.py gamez.zip -o out.zip skin myrmidon
 
 - `look WEAPON`: a weapon's own look. Copies the node its FLYOUT MODEL names (with the nodes under it) under a new name and gives
   the copy's model a texture of its own; the list ends with the line to change in `weapons.json`. A flyout several weapons share
@@ -402,6 +403,7 @@ changed, where and why (`what-was-changed.txt`, also in the zip):
 - `copy NODE NEW_NAME`: the node and everything under it, with no parent (like the weapon nodes the game finds by name).
 - `bullets`: the machine gun's tracer, one point of light, becomes the thin streak of the autocannon's (found by name).
 - `turret BUILDING`: invisible guns on a building, below (Making a building shoot).
+- `skin VEHICLE`: a vehicle's own textures, below (Giving a vehicle its own textures).
 
 Each run first says which of the game's worlds (c1, c2, c3, c4, c4b, t1) the gamez is from, at the top of the list:
 "This is c4's gamez (stock or edited from it). Put the result back in the c4 folder." Every world has its own node and
@@ -418,7 +420,19 @@ changes nothing when it refuses. Numbers come from the real array lengths.
 
 **A new texture name** is only a name in `textures.json`. At mission load the game looks for a picture of that name (without
 the extension, capitals ignored) in its texture files; a name no file has gets the 8 by 8 red and green placeholder
-(`zimg_texture.cpp`, `load_texture`), no crash. Adding a picture is not done by this tool.
+(`zimg_texture.cpp`, `load_texture`), no crash. This tool doesn't add pictures; a new one goes in `rimage.zbd` with `unzbd` and
+`rezbd`, as below.
+
+**Giving a vehicle its own textures.** A copied vehicle (Making a new vehicle) uses the materials of the one it came from, so
+repainting a texture changes both. `skin VEHICLE [--textures bulldog01 bulldog03 ...] [--start NAME]` gives it new texture entries,
+and copies of the materials and models that use them, on the vehicle and its wreck; nothing else in the world changes. Without
+`--textures` it takes those named after the vehicle it was copied from (worked out from the textures its model shows). The new
+names are the vehicle's name and two digits that depend only on the texture, the same in every world. A texture that is its own
+already is refused, so running it twice does no harm. The result has `pictures.txt`: how to paint the pictures, how to add them to
+`zbd/rimage.zbd` with mech3ax, and the entries for its `manifest.json`. In `rimage.zbd` a picture is found from every world and at
+every texture detail (`docs/vehicles.md`, A vehicle's own textures). That file also holds the HUD's and the menus' pictures, so start
+from your changed one if you have one. `unzbd` and `rezbd` 0.6.0-rc4 and mech3ax's source of November 2026 name the files alike and
+give the same `manifest.json` and the same `rimage.zbd`.
 
 The page takes the world's `gamez.zbd` itself and gives back the edited `gamez.zbd` and `what-was-changed.txt` (the JSON files,
 as `unzbd` writes them, go in and out too, as a zip). It reads and writes the `.zbd` with mech3ax's own gamez code compiled to
@@ -440,6 +454,10 @@ start of their names, each refusal; the building's own healthy, target and centr
 `--stock-turrets [GAME]` runs the ready-made settings on c1 with both twins, the check and a wasm round trip.
 `test_turret_edit.py --only-add` adds guns to a made-up and the game's `reader.zbd` (names that start each other
 refused). `test_gamez_page.py --turrets` makes the edits on the page and compares both downloads with the code's.
+A vehicle's textures: `test_vehicle_skin.py` holds both twins together on made-up worlds and the game's six;
+`test_vehicle_skin.py --load` (Python with unicorn, and `mw3tests`) has the original's loader and the rebuild's find the pictures in
+`rimage.zbd` at each detail and in software, and plays c1m2 with the new tank, its wreck and the bulldogs;
+`test_gamez_page.py --skin` makes the edit on the page.
 `test_turret_load.py` has the rebuild load c1m1 with the bunkers' guns (`mission_c1_bunker_turrets_headless`): each gun a
 turret with its own parts, centroid and target, marker and centroid at the gun, the player's mech able to see it, the
 free slots intact, and the guns of a destroyed bunker quiet (`--tower`: the same for c1m4's laser towers).
@@ -938,6 +956,8 @@ As of 2026-11-05:
     python tools/weapon-patch/test_gamez_page.py --game GAME
     python tools/weapon-patch/test_turret_edit.py [--game GAME --unzbd P --rezbd P] [--only-add]
     python tools/weapon-patch/test_gamez_page.py --game GAME --turrets
+    python tools/weapon-patch/test_gamez_page.py --game GAME --skin
+    python tools/weapon-patch/test_vehicle_skin.py [--load]
     python tools/weapon-patch/test_turret_load.py --game GAME --build BUILD
     python tools/weapon-patch/test_vehicle_edit.py [--extra C1_GAMEZ]
     python tools/weapon-patch/test_vehicle_mission.py [--unzbd P]

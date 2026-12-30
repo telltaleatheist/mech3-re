@@ -71,7 +71,7 @@ get_header();
     every node an animation names is in that world (an anim.zbd beside a world without its nodes crashes the mission as
     it starts), and every animation and model a weapon names is there.</p>
   <div id="gamez-check"><p>This check needs JavaScript.</p></div>
-  <h2 class="display" id="edit">Edit a world's models (own texture, copied weapons, bigger bullets)</h2>
+  <h2 class="display" id="edit">Edit a world's models (own texture, copied weapons, bigger bullets, a vehicle's own textures)</h2>
   <p>Drop in a world's gamez.zbd and pick what you want done, by weapon or node name: no hunting through
     nodes.json and models.json. You get the edited gamez.zbd back,
     and a list of everything that was changed, where, and why. It says which of the game's worlds the gamez is from, and names the
@@ -89,7 +89,8 @@ get_header();
       loads, the game looks for a picture with that name (without the .tif, capital letters don't matter)
       in the game's texture files. If no texture file has one, nothing crashes: the game shows a small red and green
       placeholder square instead. So a new texture name looks right in game only once a picture of that name has been
-      added to a texture file; this tool doesn't add pictures yet, so until then the new name shows the placeholder.</p>
+      added to a texture file. This page doesn't write texture files; the steps below (How to give a vehicle its own textures) show how
+      to add a picture to <code>rimage.zbd</code>, and work for a weapon's texture too.</p>
     <p><strong>Where the .zbd work comes from.</strong> Reading and writing gamez.zbd is done by
       <a href="https://github.com/TerranMechworks/mech3ax">mech3ax</a>, the MechWarrior 3 modding community's
       unzbd and rezbd: this page runs mech3ax's own gamez reader and writer, compiled to
@@ -100,6 +101,37 @@ get_header();
       mech3ax is under the
       <a href="https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12">European Union Public Licence 1.2</a>
       (<a href="<?php echo esc_url( get_theme_file_uri( 'assets/js/mech3ax-LICENSE.txt' ) ); ?>">its license text, served with this page</a>), and so is that wasm. The edits on this page are made on the JSON between unpacking and packing.</p>
+  </details>
+  <details class="ge-how">
+    <summary>How to give a vehicle its own textures, step by step</summary>
+    <p>A vehicle you copied wears the textures of the one it came from: repaint one, and both change. This gives yours
+      textures only it uses, on the vehicle and on its wreck. The other vehicles, and everything else that shares a
+      texture with it, stay as they are.</p>
+    <ol>
+      <li>Make a copy of your game's <code>zbd</code> folder first, so you can always go back.</li>
+      <li>Drop the world's <code>gamez.zbd</code> on the box above, the one that already has your vehicle in it.</li>
+      <li>Choose <strong>Give a vehicle its own textures</strong>, and your vehicle.</li>
+      <li>Tick the textures you want to paint. The ones that belong to the vehicle yours was copied from are ticked already
+        (for a copied bulldog: <code>bulldog01</code>, <code>02</code> and <code>03</code>). Parts like the tracks and the engine are shared with much of
+        the game: leave them, unless you want to paint those too.</li>
+      <li>Press <strong>Make this edit</strong>, then <strong>Download the edited gamez.zbd</strong> and put it back in the world's folder as
+        <code>gamez.zbd</code>.</li>
+      <li>Below the list of changes the page shows the new names, how to paint their pictures and how to add them to <code>rimage.zbd</code>, with the lines to
+        paste. Press <strong>Download pictures.txt</strong> to keep those steps. This part takes mech3ax's <code>unzbd</code> and
+        <code>rezbd</code>.</li>
+      <li>Is the vehicle in other worlds too? Do steps 2 to 5 on each of them, with the same textures ticked and the same beginning for the
+        names. The names come out the same, so the pictures are painted and added only once.</li>
+    </ol>
+    <p><strong>Why rimage.zbd.</strong> The game looks for a picture in the world's own texture file first, then in <code>rimage.zbd</code>
+      in the <code>zbd</code> folder, whatever the world and the texture detail. So a picture put there once is found everywhere.
+      That file also holds the pictures of the cockpit displays and the menus: if you have changed yours before, start from your changed
+      one, or those changes are lost.</p>
+    <p><strong>A small red and green checkered square on the vehicle</strong> means the game didn't find the picture:
+      <code>rimage.zbd</code> doesn't have it yet, or its name is spelled another way. Nothing crashes, so it doesn't matter which of the
+      two files you put in the game first.</p>
+    <p><strong>Later changes.</strong> To repaint, change the picture in <code>rimage.zbd</code>; the <code>gamez.zbd</code> stays as it is. To give
+      the vehicle another of the textures it still shares, do this edit again and tick that one: those that are its own already can't be ticked.
+      If you copy a vehicle that has its own textures, the copy shares them with it until you do this for the copy too.</p>
   </details>
   <h2 class="display" id="vehicle">Make a new vehicle (a copy of one the game has)</h2>
   <p>Copy the bulldog, harasser, striker, apc or ttruck under a name of your own, with its own health and weapon. The game's own
@@ -145,7 +177,10 @@ get_header();
     <p><strong>Beam weapons.</strong> The original game crashes when a vehicle fires a laser or another beam weapon. Install the weapon patch,
       1.7.0 or later, before you give a vehicle one. The form tells you when the weapon you pick is one of them.</p>
     <p><strong>What can't be copied.</strong> The mobile field base (<code>mobilehq</code>), because the game has its own code for it, and
-      <code>stealth</code>, which has no model. The copy looks like the original: this page doesn't give it other textures.</p>
+      <code>stealth</code>, which has no model.</p>
+    <p><strong>Its own textures.</strong> The new vehicle wears the original's textures until you give it its own. When you have it in the
+      game, put its <code>gamez.zbd</code> in <a href="#edit">Edit a world's models</a> above and choose <strong>Give a vehicle its own
+      textures</strong>; the steps are there.</p>
   </details>
   <h2 class="display" id="missiles">Your reader.zbd: what's already changed, and shootable missiles</h2>
   <p>Drop in the game's zbd/reader.zbd, modded or not. First it lists what in it is already changed from

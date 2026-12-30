@@ -45,6 +45,72 @@
                  "fire_limits": [0.125, 3.0]}
   }/*END*/;
 
+  // The textures of the game's vehicles, alike in all six worlds: which each uses, what one is named after when not the
+  // vehicle, their sizes (all without transparency), the ones in rmechtex.zbd and not the world's rtexture.zbd; and
+  // what the names of all the game's pictures that end in two digits begin with. edit_gamez.py reads this table.
+  var PICTURES = /*PICTURES*/{
+    "vehicles": {
+      "bulldog": [
+        "bulldog01", "bulldog02", "bulldog03", "engineparts", "guntur01", "guntur09", "guntur11", "tanktrak",
+        "tredtruck07", "tredtruck11"],
+      "harasser": [
+        "bulldog03", "engineparts", "harasser01", "harasser02", "harasser03", "harasser04", "harasser05",
+        "harasser06", "harasser07", "harasser08", "mcat16", "mcat20", "mcat21", "tredtruck07", "tredtruck09",
+        "tredtruck11"],
+      "striker": [
+        "engineparts", "missle_turret01", "missle_turret02", "missle_turret03", "missle_turret05", "missle_turret06",
+        "striker01", "striker02", "striker03", "striker04", "striker06", "tredtruck04", "tredtruck09", "tredtruck10",
+        "wheel"],
+      "apc": [
+        "apc01", "engineparts", "mcat20", "missle_turret01", "missle_turret02", "missle_turret04", "striker06",
+        "tredtruck04", "tredtruck05", "tredtruck06", "tredtruck09", "tredtruck10", "tredtruck11", "wheel"],
+      "ttruck": [
+        "engineparts", "tanktrak", "tredtruck02", "tredtruck03", "tredtruck04", "tredtruck05", "tredtruck06",
+        "tredtruck07", "tredtruck09", "tredtruck10", "tredtruck11"]},
+    "named": {"ttruck": "tredtruck"},
+    "sizes": {
+      "apc01":[64,64], "bulldog01":[64,64], "bulldog02":[32,32], "bulldog03":[64,128], "engineparts":[64,64],
+      "guntur01":[16,32], "guntur09":[64,16], "guntur11":[32,16], "harasser01":[64,64], "harasser02":[64,32],
+      "harasser03":[64,64], "harasser04":[128,64], "harasser05":[64,64], "harasser06":[128,32], "harasser07":[32,32],
+      "harasser08":[64,64], "mcat16":[64,128], "mcat20":[128,64], "mcat21":[128,128], "missle_turret01":[128,32],
+      "missle_turret02":[128,32], "missle_turret03":[64,64], "missle_turret04":[128,128], "missle_turret05":[128,16],
+      "missle_turret06":[64,64], "striker01":[256,64], "striker02":[128,64], "striker03":[128,32],
+      "striker04":[128,64], "striker06":[64,64], "tanktrak":[64,16], "tredtruck02":[32,8], "tredtruck03":[32,8],
+      "tredtruck04":[16,32], "tredtruck05":[64,64], "tredtruck06":[64,32], "tredtruck07":[32,16],
+      "tredtruck09":[64,64], "tredtruck10":[64,64], "tredtruck11":[128,64], "wheel":[64,64]},
+    "mech": ["mcat16", "mcat20", "mcat21"],
+    "taken": [
+      "airp", "annihi_d", "annihilator", "ant", "apc", "apt", "aptend", "autocan", "avatar", "avatar_d", "barrcade",
+      "basefloor", "bchall", "bdg", "beach", "blackh_d", "blkhwk", "box", "branch", "bsplsh", "build", "bulldog",
+      "bunkr", "bunkw", "bushwa_d", "bushwacker", "bwall", "c1conc", "c1dtl", "c1grhs", "c1grrf", "c1hedge", "c1hex",
+      "c1hq", "c1opost", "c1river", "c1wrhs", "c2conc", "c2lite", "c2roof", "c3brg", "c3clst", "c3conc", "c3lite",
+      "c3port", "c3trim", "c3wat", "c4_underground", "c4carve", "c4comm", "c4conc", "c4dtrim", "c4tank",
+      "c5_clnbrdg", "c5strt", "canlwal", "cauldr_d", "cauldron", "cave", "cavflor", "chalet", "champi_d", "champion",
+      "clifwall", "clst", "com", "comgrnd", "cpad", "cpit", "cpit_ani_a", "cpit_ani_b", "cpit_ani_c", "cpit_crack",
+      "cpit_damage", "cpit_ding", "crate", "crevbrdg", "crevbrdgnw", "ctfount", "ctydok", "daishi", "daishi_d",
+      "deck", "dome", "donar", "drop", "drytree", "dust", "edge", "eject", "elemental", "elhwy", "facade", "fact",
+      "factdoor", "ffence", "fire_f", "firefl_d", "firefly", "fish_boat", "fishvill", "gate", "gfly", "gmoss",
+      "gmud", "green_exp", "groad", "gsurf", "gter", "gull", "guntur", "gwall", "harasser", "hole_16x", "hole_32x",
+      "holocycle", "hololaser", "holotwr", "hotel", "hwy", "impact", "iris0", "jeep", "jhroc", "jhwnd", "kickdust",
+      "lasertur", "lava", "lavarock", "lighthouse", "lite", "lnflare", "lotek", "m1train", "m1village", "m2brg",
+      "m2pier", "m2villbrg", "m3_supply", "m3brg", "m4brdg", "m4facb", "m4fact", "m4plnt", "m4rbrg", "m4ruin",
+      "m4sbrg", "m4tmpl", "m5drop", "m5fact", "m5factrobot", "m5iceflow", "m6gate", "m6tank", "m7runway", "m_hq",
+      "madcat_cpit", "mcat", "mcat_", "mcat_d", "mech", "mech_damage128x", "mech_damage128x1", "mech_damage16x",
+      "mech_damage32x", "mech_damage32x1", "mech_damage64x", "mech_damage64x1", "mf", "mf30", "mfglow", "mflites",
+      "mgun_impact", "minepit", "missil", "missle_turret", "mount", "nc3clst", "northlite", "noruff", "noruff_rail",
+      "nuke", "opost", "orion", "orion_d", "outpost", "owens", "owens_d", "oxyend", "oxyside", "oxytop", "pave",
+      "pbridge", "pine", "plaza", "plaza0", "plaza2", "plsbrn", "poolsc", "powerline", "ppc_turret", "pruins",
+      "puma", "puma_d", "radar", "rail", "refwall", "river", "road", "roadfade", "rockcliff", "rockmono", "rocktop",
+      "rocktrim", "rokt", "roof", "row", "ruin", "runway", "rvill0", "scrldirt", "sfoam", "shadow_d", "shadowcat",
+      "shaft", "shkwave", "sky", "snowfoot", "sparkpuff", "spport", "sqr", "statn", "stnd", "stride_d", "strider",
+      "striker", "sttn", "stump_damage", "sunder", "sunder_d", "supern_d", "supernova", "supp", "t1lite", "textbox",
+      "textbox_1", "textbox_2", "thedude", "thor", "thor_d", "thrust", "tires", "togglebox_1", "togglebox_2", "top",
+      "tpool", "tredtruck", "tri", "trt", "trunk", "tunnel", "tunred", "txdam", "txsurf", "txtrim", "txwall",
+      "txwat", "undrwat", "undwat", "urb", "vapor", "vent", "ventfan", "vntop", "volcano", "vult", "vultur_d",
+      "vulture_3", "wake", "wal", "wallface", "wallice", "warehse", "watrock", "wave", "wedcor", "wedtow", "wedwal",
+      "yucca", "zergc"]
+  }/*END*/;
+
   function EditError(what, choices) { this.what = what; this.choices = choices || null; this.message = what; }
   EditError.prototype = Object.create(Error.prototype);
 
@@ -275,15 +341,25 @@
   }
 
   function applyTexture(world, textureName, picked, materialList) {
+    return applyTextures(world, [textureName], picked, materialList.map(function (mi) { return [mi, textureName]; }));
+  }
+
+  // New texture entries `names`; materialList: [a material, the name its copy uses]; picked: the nodes whose models are
+  // copied onto those materials.
+  function applyTextures(world, names, picked, materialList) {
     var nodes = world.nodes, models = world.models, mats = world.materials, textures = world.textures;
-    var changes = [], made = [], nt = textures.length;
-    textures.push({ name: textureName });
-    changes.push(ch('textures.json', 'Added a new texture named ' + textureName,
-      'A texture entry is only a name: the game looks the picture up by it. It is new, so nothing that uses another ' +
-      'texture changes.', nt, 'name', null, textureName, '"name": "' + textureName + '"'));
-    made.push({ kind: 'texture', name: textureName, index: nt });
+    var changes = [], made = [], numbers = {};
+    names.forEach(function (textureName) {
+      var nt = numbers[textureName] = textures.length;
+      textures.push({ name: textureName });
+      changes.push(ch('textures.json', 'Added a new texture named ' + textureName,
+        'A texture entry is only a name: the game looks the picture up by it. It is new, so nothing that uses another ' +
+        'texture changes.', nt, 'name', null, textureName, '"name": "' + textureName + '"'));
+      made.push({ kind: 'texture', name: textureName, index: nt });
+    });
     var newMat = {}, matKeys = [];
-    materialList.forEach(function (mi) {
+    materialList.forEach(function (pair) {
+      var mi = pair[0], textureName = pair[1], nt = numbers[textureName];
       var m = clone(mats[mi]), v = m[Object.keys(m)[0]];
       var was = mats[mi][Object.keys(mats[mi])[0]].texture_index;
       v.texture_index = nt;
@@ -331,6 +407,247 @@
       if (t) changes.push(t);
     });
     return { changes: changes, made: made, notes: [] };
+  }
+
+  // ---- a vehicle's own textures (docs/vehicles.md, A new vehicle's own textures) ----
+
+  function fileStem(t) { return stem(t && t.name !== undefined ? String(t.name) : ''); }
+  function isWreck(n) { return n.name === 'destroyed' || n.name.lastIndexOf('destroyed_', 0) === 0; }
+  function owns(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function cycles(v) { return v.cycle !== null && v.cycle !== undefined && typeof v.cycle === 'object'; }
+
+  function vehiclesIn(world) {  // by number: the models with no parent and a wreck of their own under them
+    var out = [];
+    world.nodes.forEach(function (n, i) {
+      if (has(COPYABLE, clsOf(n)) && !n.parent_indices.length &&
+          subtree(world, i).some(function (k) { return isWreck(world.nodes[k]); })) out.push(i);
+    });
+    return out;
+  }
+
+  function texturesOfModels(world) {  // for each model, the materials it uses that have a texture: [material, texture numbers]
+    return world.models.map(function (m) {
+      var used = [], seen = {};
+      (m && m.polygons || []).forEach(function (poly) {
+        poly.materials.forEach(function (pm) {
+          var mi = pm.material_index, v = world.materials[mi].Textured;
+          if (seen[mi] || !v) return;
+          seen[mi] = true;
+          used.push([mi, cycles(v) ? v.cycle.texture_indices.slice() : [v.texture_index]]);
+        });
+      });
+      return used;
+    });
+  }
+
+  // The textures the vehicle's model uses, by name: { root, source (the game's vehicle whose textures these are, or
+  // null), textures: [{ name, healthy, wreck, others (what else uses it), cycles, tick }] }.
+  function vehicleTextures(world, vehicle) {
+    var nodes = world.nodes, textures = world.textures;
+    var rootIdx = resolveNode(world, vehicle, 'vehicle');
+    if (!has(vehiclesIn(world), rootIdx)) {
+      throw new EditError(whereIs(world, rootIdx) + ' isn\'t a vehicle: a vehicle\'s model has no parent and has its wreck ' +
+        'under it.');
+    }
+    var ofModel = texturesOfModels(world), found = {}, others = {}, mine = {}, wrecks = {};
+    subtree(world, rootIdx).forEach(function (i) {
+      mine[i] = true;
+      if (isWreck(nodes[i])) subtree(world, i).forEach(function (k) { wrecks[k] = true; });
+    });
+    nodes.forEach(function (n, i) {
+      var m = n.model_index;
+      if (clsOf(n) === 'Empty' || !isInt(m) || m < 0 || m >= ofModel.length) return;
+      var top = i, seen = {};
+      if (!mine[i]) {
+        while (nodes[top].parent_indices.length && !seen[top]) { seen[top] = true; top = nodes[top].parent_indices[0]; }
+      }
+      ofModel[m].forEach(function (u) {
+        u[1].forEach(function (t) {
+          var name = fileStem(textures[t]);
+          if (mine[i]) {
+            if (!owns(found, name)) found[name] = { name: name, healthy: false, wreck: false, cycles: false };
+            found[name][wrecks[i] ? 'wreck' : 'healthy'] = true;
+            found[name].cycles = found[name].cycles || cycles(world.materials[u[0]].Textured);
+          } else {
+            if (!owns(others, name)) others[name] = {};
+            others[name][clsOf(nodes[top]) === 'World' ? 'the map' : nodes[top].name] = true;
+          }
+        });
+      });
+    });
+    var source = sourceOf(world, rootIdx, found), vehicles = vehiclesIn(world).map(function (i) { return nodes[i].name; });
+    return { root: rootIdx, source: source, textures: Object.keys(found).sort().map(function (name) {
+      var f = found[name];
+      f.others = Object.keys(others[name] || {}).sort();
+      // A modder's own that only vehicles share: the copy of a vehicle that has its own already.
+      var its = (source && ownNumber(source, name) !== null) ||
+        (!owns(PICTURES.sizes, name) && f.others.every(function (o) { return has(vehicles, o); }));
+      f.tick = !!(its && f.others.length && !f.cycles);
+      return f;
+    }) };
+  }
+
+  // The game's vehicle whose textures `found` are: all of its own; else (some replaced already) the one its model's top
+  // part is named after, which a copy keeps; else the one with the most of its textures here, more than half.
+  function sourceOf(world, rootIdx, found) {
+    var all = Object.keys(PICTURES.vehicles), share = {}, source = null, best = 0.5;
+    var under = world.nodes[rootIdx].child_indices.map(function (c) { return world.nodes[c].name; });
+    all.forEach(function (v) {
+      var its = PICTURES.vehicles[v];
+      share[v] = its.filter(function (t) { return owns(found, t); }).length / its.length;
+    });
+    var whole = all.filter(function (v) { return share[v] === 1; });
+    if (whole.length) return whole[0];
+    var named = all.filter(function (v) { return has(under, 'veh_' + (PICTURES.named[v] || v)); });
+    if (named.length) return named[0];
+    all.forEach(function (v) { if (share[v] > best) { source = v; best = share[v]; } });
+    return source;
+  }
+
+  function ownNumber(source, name) {  // the number of a texture named after the vehicle (bulldog02: 2), or null
+    var s = PICTURES.named[source] || source, d = name.slice(s.length);
+    return name.lastIndexOf(s, 0) === 0 && /^[0-9][0-9]$/.test(d) ? parseInt(d, 10) : null;
+  }
+
+  // What a vehicle's new textures' names begin with: its name, unless the game has pictures named that way.
+  function namesStart(vehicle) { return has(PICTURES.taken, vehicle) ? vehicle + '_n' : vehicle; }
+
+  // A name for each picked texture, [texture, name]: a number that depends on the texture alone, so every world gives
+  // the same one.
+  function newTextureNames(world, got, picked, start) {
+    start = cleanName(start, 'texture');
+    if (start.indexOf('.') >= 0) throw new EditError('"' + start + '": leave the "." out; the page adds the numbers and .tif.');
+    if (has(PICTURES.taken, start.toLowerCase())) {
+      throw new EditError('The game already has pictures named ' + start + ' and a number, and would show those. Let the new names ' +
+        'begin with something else, for example ' + start + '_n.');
+    }
+    if (start.length + 2 > TABLE.texture_name) {
+      throw new EditError('"' + start + '" is too long: with its two digits a texture\'s name can have ' + TABLE.texture_name +
+        ' letters, so use a shorter beginning.');
+    }
+    var taken = {}, source = got.source;
+    world.textures.forEach(function (t) { taken[fileStem(t).toLowerCase()] = true; });
+    var rest = (PICTURES.vehicles[source] || []).filter(function (t) { return ownNumber(source, t) === null; });
+    function named(n) { return start + (n < 10 ? '0' : '') + n; }
+    return picked.map(function (t) {
+      var n = source ? ownNumber(source, t) : null;
+      if (n === null) n = has(rest, t) ? 21 + rest.indexOf(t) : 51;
+      if (!owns(PICTURES.sizes, t) && /[0-9][0-9]$/.test(t)) n = Number(t.slice(-2));  // a modder's own: its number again
+      while (owns(taken, named(n).toLowerCase())) n = n > 50 ? n + 1 : 51;
+      if (n > 99) {
+        throw new EditError('All the names from ' + start + '51 to ' + start + '99 are used in this world: let the new names begin ' +
+          'with something else.');
+      }
+      taken[named(n).toLowerCase()] = true;
+      return [t, named(n)];
+    });
+  }
+
+  // Give the vehicle its own copies of the materials and models that show the `picked` textures (null: the ones named
+  // after it), under new texture names that begin with `start` (null: the vehicle's name). The pictures themselves go in
+  // rimage.zbd by hand: report.pictures says which, pictureSteps how.
+  function ownTextures(world, vehicle, picked, start) {
+    var nodes = world.nodes, textures = world.textures, got = vehicleTextures(world, vehicle);
+    var name = nodes[got.root].name, byName = {};
+    got.textures.forEach(function (t) { byName[t.name] = t; });
+    if (picked === null || picked === undefined) {
+      picked = got.textures.filter(function (t) { return t.tick; }).map(function (t) { return t.name; });
+    }
+    picked = picked.filter(function (t, k) { return picked.indexOf(t) === k; }).sort();
+    if (!picked.length) throw new EditError('Pick at least one of ' + name + '\'s textures.');
+    picked.forEach(function (t) {
+      if (!owns(byName, t)) throw new EditError(name + ' has no texture named ' + t + '.');
+      if (byName[t].cycles) {
+        throw new EditError(t + ' is one of several pictures that ' + name + ' shows in turn; giving it one new picture would ' +
+          'lose that, so this tool leaves it alone.');
+      }
+      if (!byName[t].others.length) {
+        throw new EditError('Only ' + name + ' uses ' + t + ', so it is ' + name + '\'s own already: change that picture itself.');
+      }
+    });
+    var list = newTextureNames(world, got, picked, start === null || start === undefined ? namesStart(name) : start), names = {};
+    list.forEach(function (p) { names[p[0]] = p[1]; });
+    if (textures.length + list.length > TABLE.most_textures) {
+      throw new EditError('The world has ' + textures.length + ' textures and the game takes at most ' + TABLE.most_textures + '.');
+    }
+    var materials = [], done = {}, users = [], ofModel = texturesOfModels(world);
+    modelBearing(world, got.root).forEach(function (i) {
+      var its = ofModel[nodes[i].model_index].filter(function (u) { return owns(names, fileStem(textures[u[1][0]])); });
+      if (its.length) users.push(i);
+      its.forEach(function (u) {
+        if (done[u[0]]) return;
+        done[u[0]] = true;
+        materials.push([u[0], names[fileStem(textures[u[1][0]])] + '.tif']);
+      });
+    });
+    var report = applyTextures(world, list.map(function (p) { return p[1] + '.tif'; }), users, materials);
+    report.pictures = list.map(function (p) {
+      var known = owns(PICTURES.sizes, p[0]);
+      return { old: p[0], 'new': p[1], size: known ? PICTURES.sizes[p[0]] : null,
+               from: !known ? null : has(PICTURES.mech, p[0]) ? 'rmechtex.zbd' : 'rtexture.zbd' };
+    });
+    report.vehicle = name;
+    return report;
+  }
+
+  // The pictures' entries for manifest.json, as unzbd writes them, each with the comma after it.
+  function manifestRows(pictures) {
+    return pictures.filter(function (p) { return p.size; }).map(function (p) {
+      return JSON.stringify({ name: p['new'], alpha: 'None', width: p.size[0], height: p.size[1], stretch: 'None', image_loaded: false,
+                              alpha_loaded: false, palette_loaded: false, palette: 'None' }, null, 2)
+        .split('\n').map(function (x) { return '    ' + x; }).join('\n') + ',\n';
+    }).join('');
+  }
+
+  // How the pictures get into rimage.zbd with unzbd and rezbd, a list of steps in plain words.
+  function pictureSteps(pictures, known) {
+    var folder = known || 'world\'s';
+    var files = ['rtexture.zbd', 'rmechtex.zbd'].filter(function (f) { return pictures.some(function (p) { return p.from === f; }); });
+    var odd = pictures.filter(function (p) { return !p.size; });
+    var where = { 'rtexture.zbd': 'rtexture.zbd from the ' + folder + ' folder in it', 'rmechtex.zbd': 'rmechtex.zbd from the zbd folder' };
+    var out = ['Put unzbd and rezbd in an empty folder, with a copy of rimage.zbd from the game\'s zbd folder' +
+      files.map(function (f) { return ', and ' + where[f]; }).join('') + '. rimage.zbd also holds the pictures of the cockpit displays and ' +
+      'the menus: if you have changed yours before, start from your changed one, or those changes are lost.',
+      'Open a command prompt in that folder and run: unzbd mw textures rimage.zbd rimage.zip' +
+      files.map(function (f) { return ' and then: unzbd mw textures ' + f + ' ' + stem(f) + '.zip'; }).join('') +
+      '. Unzip each into a folder of its own name.'];
+    files.forEach(function (f) {
+      out.push('Copy these pictures from the ' + stem(f) + ' folder into the rimage folder, under the new names: ' +
+        pictures.filter(function (p) { return p.from === f; }).map(function (p) { return p.old + '.png as ' + p['new'] + '.png'; }).join(', ') + '.');
+    });
+    odd.forEach(function (p) {
+      out.push(p.old + ' isn\'t one of the game\'s own vehicle pictures, so this page doesn\'t know its size. Find ' +
+        p.old + '.png where you put it before (rimage.zbd, if you followed these steps) and copy it into the ' +
+        'rimage folder as ' + p['new'] + '.png. In that folder\'s manifest.json search for "name": "' + p.old + '", copy ' +
+        'that whole entry, from its { to its } and the comma, and change the name in the copy to ' + p['new'] + '.');
+    });
+    out.push('Paint the new pictures. Save them as PNG with no transparency (24-bit); rezbd refuses one with transparency. ' +
+      'Another size works too: each side 8, 16, 32, 64, 128 or 256, and the long side at most 8 times the short one.');
+    if (odd.length < pictures.length) {
+      out.push('Open manifest.json in the rimage folder. Its second line is "texture_infos": [ and the entries below go ' +
+        'right under that line, before everything else.');
+    }
+    out.push('If you changed a picture\'s size, change width and height in its entry too. rezbd doesn\'t compare them, and a ' +
+      'wrong one spoils the whole file without a word.');
+    out.push('Zip what is in the rimage folder: select all the files in it, not the folder itself. Call the zip new.zip, put ' +
+      'it beside rezbd and run: rezbd mw textures new.zip new.zbd');
+    out.push('Check it: run unzbd mw textures new.zbd check.zip. An error means that a width or height doesn\'t match its ' +
+      'picture. (Width and height the wrong way round give no error, but a scrambled picture.)');
+    out.push('Rename new.zbd to rimage.zbd and put it in the game\'s zbd folder (keep the original, renamed, to go back).');
+    return out;
+  }
+
+  var SKIN_NOTES = ['A small red and green checkered square on the vehicle means the game didn\'t find the picture: rimage.zbd ' +
+    'doesn\'t have it yet, or its name is spelled another way. Nothing crashes, so you can put the edited gamez.zbd ' +
+    'and the new rimage.zbd in the game in any order.',
+    'The pictures go in once, for every world and every texture detail. The gamez.zbd is each world\'s own: do this ' +
+    'edit again on each world the vehicle is in, with the same textures ticked, and it gives the same names.'];
+
+  function picturesText(pictures, known) {  // pictures.txt: the steps, the entries to paste and what a missing picture looks like
+    var parts = ['The pictures for the new textures', ''], rows = manifestRows(pictures);
+    pictureSteps(pictures, known).forEach(function (s, k) { parts.push((k + 1) + '. ' + s); });
+    if (rows) parts.push('', 'The entries for manifest.json:', '', rows.replace(/\n+$/, ''));
+    return parts.concat([''], SKIN_NOTES).join('\n') + '\n';
   }
 
   // ---- operation 2: copy a node ----
@@ -948,7 +1265,9 @@
               resolveNode: resolveNode, recognize: recognize, worldLine: worldLine, WORLDS: WORLDS, FILES: FILES,
               makeTurrets: makeTurrets, turretEntry: turretEntry, turretsText: turretsText, turretSettings: turretSettings,
               presetFor: presetFor, wallAt: wallAt, TURRETS: TURRETS, defaultShape: defaultShape,
-              turretTargets: turretTargets, slitAt: slitAt };
+              turretTargets: turretTargets, slitAt: slitAt,
+              vehiclesIn: vehiclesIn, vehicleTextures: vehicleTextures, ownTextures: ownTextures, namesStart: namesStart,
+              manifestRows: manifestRows, pictureSteps: pictureSteps, picturesText: picturesText };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   root.GamezEdit = api;
   if (typeof document === 'undefined') return;
@@ -965,6 +1284,7 @@
   var OPS = [
     ['look', 'Give a weapon its own look', 'Pick a weapon. Its flying model is copied under a new name and given a texture of its own, so only this weapon changes. Start here.'],
     ['texture', 'Give a model its own texture', 'For when you know the node. A new texture, a copy of its material and a copy of its model: the node you pick, and nothing else, uses them.'],
+    ['skin', 'Give a vehicle its own textures', 'For a vehicle you made on this page (or one of the game\'s): new textures only it uses, on the vehicle and its wreck. You then paint the pictures and add them to rimage.zbd; the steps come after the edit.'],
     ['copy', 'Copy a weapon model under a new name', 'A node and everything under it, copied under a name you choose (railgun.flt from hvy_gauss.flt), so weapons.json can name it.'],
     ['bullets', 'Bigger machine-gun bullets', 'The machine gun\'s bullet is one point of light and can\'t be made bigger. This swaps it for a thin streak like the autocannon\'s.'],
     ['turret', 'Make a building shoot (a turret)', 'Invisible guns on a building: they fire while it stands and go quiet when it is destroyed. The gun itself can\'t be shot. Then add their entries to aiTurrets.zrd (below the result).']
@@ -1001,6 +1321,7 @@
   function start(box) {
     var entries = [], files = {}, world = null, known = null, weapons = null, changes = [], busy = 0, said = '', lastOp = 'look', fromZbd = false;
     var guns = [];  // the aiTurrets.zrd entries of the guns made so far
+    var pictures = [];  // the pictures the new textures of vehicles want
     box.classList.add('wcheck');
     box.textContent = '';
     var input = el('input');
@@ -1061,7 +1382,7 @@
 
     function reset() {  // parse the files again: the world as given, no edits
       files = Check.classify(entries);
-      world = null; known = null; weapons = null; changes = []; guns = []; already = null; compared++;
+      world = null; known = null; weapons = null; changes = []; guns = []; pictures = []; already = null; compared++;
       if (!entries.length) fromZbd = false;
       var have = FILES.every(function (f) { return f in files; });
       if (have) {
@@ -1183,11 +1504,77 @@
         } else if (which === 'copy') {
           inp.node = field(fields, 'Node name or number', 'ge-node', '', 'The node to copy, for example hvy_gauss.flt.', 'ge-nodes');
           inp.name = field(fields, 'Name for the copy', 'ge-newname', '', 'Up to ' + TABLE.node_name + ' letters; weapons.json names it.');
-        } else if (which === 'turret') turretFields(fields, inp);
+        } else if (which === 'skin') skinFields(fields, inp);
+        else if (which === 'turret') turretFields(fields, inp);
       }
       opSel.addEventListener('change', function () { lastOp = opSel.value; fill(); });
       fill();
       go.addEventListener('click', function () { attempt(null); });
+    }
+
+    // ---- a vehicle's textures: the vehicle, what the new names begin with, and a tick for each texture ----
+
+    function skinFields(fields, inp) {
+      var sel = el('select', 'wc-paste ge-input'), names = vehiclesIn(world).map(function (i) { return world.nodes[i].name; });
+      sel.id = 'ge-vehicle';
+      names.forEach(function (n) { var o = el('option', '', n); o.value = n; sel.appendChild(o); });
+      // The one made last on this page is the one it is for: the last in the file.
+      if (names.length) sel.value = names[names.length - 1];
+      var row = el('label', 'ge-row');
+      row.appendChild(el('span', 'ge-label', 'Vehicle'));
+      row.appendChild(sel);
+      fields.appendChild(row);
+      inp.vehicle = sel;
+      inp.start = field(fields, 'New names begin with', 'ge-start', '', 'Each gets two digits after it: myrmidon01, myrmidon02. Use the same in every world.');
+      var boxes = el('div', 'ge-choices');
+      fields.appendChild(boxes);
+      function fill() {
+        boxes.textContent = '';
+        inp.ticks = [];
+        if (!sel.value) { boxes.appendChild(el('p', 'wc-hint', 'This world has no vehicle.')); return; }
+        inp.start.value = namesStart(sel.value);
+        var got;
+        try { got = vehicleTextures(world, sel.value); } catch (e) {
+          if (!(e instanceof EditError)) throw e;
+          boxes.appendChild(el('p', 'wc-hint', e.what));
+          return;
+        }
+        boxes.appendChild(el('p', 'wc-hint', 'Tick the ones you want to paint for ' + sel.value + '. The others stay shared, and stay as they are.'));
+        got.textures.forEach(function (t) {
+          var l = el('label', 'ge-choice'), cb = el('input'), n = t.others.length, size = PICTURES.sizes[t.name];
+          cb.type = 'checkbox'; cb.value = t.name; cb.checked = t.tick; cb.disabled = !n || t.cycles;
+          l.appendChild(cb);
+          l.appendChild(el('span', '', ' ' + t.name + (size ? ', ' + size[0] + ' by ' + size[1] : '') +
+            (t.healthy ? t.wreck ? ', on the vehicle and its wreck' : ', not on the wreck' : ', on the wreck only') +
+            (t.cycles ? '. One of several shown in turn, so it stays shared' : !n ? '. Already its own: change that picture itself' :
+              '. Also on ' + t.others.slice(0, 4).join(', ') + (n > 4 ? ' and ' + (n - 4) + ' more' : ''))));
+          boxes.appendChild(l);
+          inp.ticks.push(cb);
+        });
+      }
+      sel.addEventListener('change', fill);
+      fill();
+    }
+
+    function skinStep(out) {  // after the result: the pictures, added to rimage.zbd with unzbd and rezbd
+      var g = el('div', 'wc-group ge-pictures'), rows = manifestRows(pictures), list = el('ol', 'wc-p');
+      g.appendChild(el('h3', 'display', 'Next: paint the pictures and add them to rimage.zbd'));
+      pictureSteps(pictures, known).forEach(function (s) { list.appendChild(el('li', '', s)); });
+      g.appendChild(list);
+      if (rows) {
+        g.appendChild(el('p', 'wc-p', 'The entries for manifest.json:'));
+        var t = el('textarea', 'wc-paste');
+        t.id = 'ge-rows'; t.readOnly = true; t.rows = 11; t.value = rows;
+        g.appendChild(t);
+      }
+      SKIN_NOTES.forEach(function (n) { g.appendChild(el('p', 'wc-p', n)); });
+      var b = el('button', 'wc-btn', 'Download pictures.txt'), bar = el('div', 'wc-bar');
+      b.type = 'button';
+      b.addEventListener('click', function () { download('pictures.txt', picturesText(pictures, known), 'text/plain'); });
+      bar.appendChild(b);
+      bar.appendChild(el('span', 'wc-hint', 'These steps and the entries, to keep.'));
+      g.appendChild(bar);
+      out.appendChild(g);
     }
 
     // ---- the turret form: the building, its shape, its slits (a table rows can be added to) and its gun ----
@@ -1378,6 +1765,10 @@
         } else if (which === 'copy') {
           if (!value(inp.node)) throw new EditError('Give the node\'s name or number.');
           report = copyNode(world, nodeSpec(value(inp.node)), value(inp.name));
+        } else if (which === 'skin') {
+          if (!inp.vehicle.value) throw new EditError('This world has no vehicle.');
+          report = ownTextures(world, inp.vehicle.value, inp.ticks.filter(function (c) { return c.checked; }).map(function (c) { return c.value; }), value(inp.start));
+          pictures = pictures.concat(report.pictures);
         } else if (which === 'turret') {
           report = turretAttempt(inp);
         } else report = biggerMgBullets(world);
@@ -1471,7 +1862,7 @@
       });
       var dl = button('Download the edited JSON files (zip for rezbd)', function () {
         download((known || '') + 'gamez-edited.zip', makeZip(FILES.map(function (f) { return [f, texts[f]]; }).concat([['what-was-changed.txt', reportText(all)]])
-          .concat(guns.length ? [['turrets.txt', turretsText(guns)]] : [])), 'application/zip');
+          .concat(guns.length ? [['turrets.txt', turretsText(guns)]] : []).concat(pictures.length ? [['pictures.txt', picturesText(pictures, known)]] : [])), 'application/zip');
       });
       var again = el('button', 'wc-btn', 'Start over');
       again.type = 'button';
@@ -1484,6 +1875,7 @@
       out.appendChild(bar);
       out.appendChild(note);
       if (guns.length) turretStep(out);
+      if (pictures.length) skinStep(out);
       out.appendChild(el('p', 'wc-hint', 'Do this once for each world you give the edit to: each world has its own gamez.zbd, and the weapon model\'s name has to exist in every world a mission of yours plays in. The zip of JSON files is for people who use unzbd and rezbd (rezbd mw gamez ' + (known || '') + 'gamez-edited.zip gamez.zbd); it also holds what-was-changed.txt, the list above.'));
     }
 
