@@ -110,7 +110,7 @@ def make_mod(game, tmp, label, wrong=None, spec='rbunk'):
     return out
 
 
-def run_test(build, mod, brk, test=TEST, var='MW3_TURRET_MOD'):
+def run_test(build, mod, brk, test=TEST, var='MW3_TURRET_MOD', programs=('--programs', 'mw3')):
     """mw3tests' test on `mod`: (passed, output). The right folder goes through the test ledger; a break runs the
     binary straight (MW3_TEST selects the test), so its failure isn't logged against the code."""
     env = dict(os.environ, SDL_AUDIO_DRIVER='dummy')
@@ -121,7 +121,7 @@ def run_test(build, mod, brk, test=TEST, var='MW3_TURRET_MOD'):
         cmd = cap + [str(build / 'mw3tests')]
     else:
         cmd = cap + [sys.executable, str(TOP / 'tools' / 'test_ledger.py'), 'run', str(build / 'mw3tests'),
-                     '--tests', test, '--programs', 'mw3']
+                     '--tests', test, *programs]
     r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=1000)
     return r.returncode == 0, r.stdout + r.stderr
 

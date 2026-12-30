@@ -24617,6 +24617,286 @@ TEST(mission_c1m2_bulldog_with_a_laser_headless) {
   mech3::options() = mech3::Options{};
 }
 
+// A vehicle made by the weapons page (BT-290): a bulldog's copy, `myrmidon`, in c1m2.
+// tools/weapon-patch/test_vehicle_load.py makes the folder (MW3_VEHICLE_MOD) and says what to expect
+// (MW3_VEHICLE_WEAPON, its weapon; MW3_VEHICLE_HEALTH; MW3_VEHICLE_BULLDOGS, how many of the game's are left).
+namespace {
+struct VehicleRun {
+  mech3::GameEngine engine;
+  mech3::Mech3App app;
+  VehicleRun(mech3::Platform& p, int32_t number) : engine(p, "mech3.exe -nofmv"), app(&engine) {
+    engine.quiet = true;
+    mech3::set_app(&app);
+    EXPECT(app.init_instance());
+    mech3::GameEngine::Launch l;
+    l.index = 0, l.number = number;
+    engine.set_launch(l);
+    app.post_intro_ = &mech3::states().load;
+  }
+  ~VehicleRun() {
+    mech3::missions().cleanup(false);
+    app.stop_game();
+    app.exit_instance();
+    mech3::set_app(nullptr);
+  }
+};
+
+void vehicle_run_reset() {
+  zrdr::close_archives(true);
+  mech3::reset_states();
+  reset_process_state();
+  mech3::missions() = mech3::Missions{};
+  mech3::mech_types_forget();
+  mech3::player_controls_instance() = nullptr;
+  mech3::options() = mech3::Options{};
+}
+
+int shown(void* root, const char* name) {  // the node of that name under root: 1 shown, 0 hidden, -1 none
+  zcls::Node* n = root ? zcls::node_find(static_cast<zcls::Node*>(root), name) : nullptr;
+  return n ? (n->flags() & 4) != 0 : -1;
+}
+}  // namespace
+
+TEST(mission_c1m2_new_vehicle_headless) {
+  const char* mod = std::getenv("MW3_VEHICLE_MOD");
+  const char* weapon = std::getenv("MW3_VEHICLE_WEAPON");
+  const char* health_want = std::getenv("MW3_VEHICLE_HEALTH");
+  const char* dogs_want = std::getenv("MW3_VEHICLE_BULLDOGS");
+  if (!have_game() || !mod || !*mod || !weapon || !health_want || !dogs_want) {
+    std::printf("  MW3_VEHICLE_MOD not set: skipped (tools/weapon-patch/test_vehicle_load.py sets it)\n");
+    return;
+  }
+  SavedMounts keep;
+  zutl::mounts() = zutl::Mounts{};
+  zutl::mount(MW3_GAME_DIR);
+  zutl::mount_front(std::string(mod) + "/");
+  zutl::set_write_dir(temp_dir("mission_new_vehicle_write"));
+  vehicle_run_reset();
+  FakeWindow window;
+  FakeAlert alert;
+  FakeClock clock;
+  FakeScreen screen;
+  platform::SilentSoundOutput sound;
+  mech3::MountFiles files;
+  mech3::Platform p;
+  p.window = &window, p.alert = &alert, p.clock = &clock, p.movie_clock = &fast_movie_clock(), p.screen = &screen, p.sound = &sound, p.files = &files;
+  struct Of {
+    void* o = nullptr;
+    zcls::Node* node = nullptr;
+    float at[3] = {}, far = 0, path = 0, last[3] = {};
+    int shots = 0, own_weapon = 0, still = 0, longest_still = 0;
+  };
+  std::map<std::string, Of> all;
+  int frames = 0, hits = 0, bulldogs = 0, armed = 0, type_wreck = -2, start_healthy = -2, start_wreck = -2, start_dbase = -2,
+      moving = -2, killed_at = -1, dead_healthy = -2, dead_wreck = -2, dead_dbase = -2, others_wrecked = 0, dog_wreck = -2,
+      dog_healthy = -2, chain_live = 0, chain_len = 0;
+  float health = 0;
+  std::string own_parts;
+  {
+    VehicleRun run(p, 2);
+    mech3::GameEngine& engine = run.engine;
+    mech3::Mech3App& app = run.app;
+    std::set<std::pair<const void*, float>> seen;  // a pool slot and its spawn time
+    void* last_attacker = nullptr;
+    void* killed_dog = nullptr;
+    engine.on_present = [&](int) {
+      if (app.current() != &mech3::states().core) return;
+      ++frames;
+      std::map<const void*, Of*> by_node;
+      for (const uint32_t h : mech3::ai::entity_list()) {
+        void* o = engine.object_of(h);
+        if (!mech3::is_program_vehicle(o)) continue;
+        const std::string name = mech3::program_vehicle_name(o);
+        if (name.compare(0, 8, "myrmidon") != 0 && name.compare(0, 7, "bulldog") != 0) continue;
+        Of& v = all[name];
+        if (!v.o) {
+          v.o = o, v.node = static_cast<zcls::Node*>(mech3::program_vehicle_node(o));
+          zcls::node_world_position(v.node, v.at);
+          std::memcpy(v.last, v.at, sizeof v.at);
+        }
+        by_node[v.node] = &v;
+        if (!mech3::program_vehicle_active(o)) continue;
+        float at[3];
+        if (zcls::node_world_position(v.node, at) != 0) continue;
+        v.far = std::max(v.far, std::hypot(at[0] - v.at[0], at[2] - v.at[2]));
+        const float step = std::hypot(at[0] - v.last[0], at[2] - v.last[2]);
+        v.path += step;
+        v.still = step < 0.01f ? v.still + 1 : 0;
+        v.longest_still = std::max(v.longest_still, v.still);
+        std::memcpy(v.last, at, sizeof at);
+      }
+      Of& mine = all["myrmidon_01"];
+      if (frames == 3) {
+        const int32_t total = zcls::node_total();
+        for (int32_t i = zcls::nodes().free_head; i >= 0 && i < total && chain_len <= total; ++chain_len) {
+          const uint32_t link = zcls::node_at(i)->link;
+          chain_live += (link & zcls::kNodeLive) != 0;
+          i = static_cast<int32_t>(link << 8) >> 8;
+        }
+        for (const auto& [n, v] : all) bulldogs += n.compare(0, 7, "bulldog") == 0 && v.o;
+        if (mine.o) {
+          mech3::VehicleSummary sum;
+          if (mech3::describe_vehicle(mine.o, &sum)) health = sum.health_max;
+          void* wm = mech3::mech_weapon_manager(mine.o);
+          for (int32_t i = 0; i < mech3::wm_weapon_count(wm); ++i) armed += mech3::wm_weapon_def(wm, i) == zwep::find_def(weapon);
+          start_healthy = shown(mine.node, "healthy");
+          start_wreck = shown(mine.node, "destroyed_myrmidon");
+          start_dbase = shown(mine.node, "dbase_myrmidon");
+        }
+        type_wreck = shown(zcls::list_find_by_name(6, "myrmidon"), "destroyed_myrmidon");
+        for (const char* n : {"destroyed", "dbase", "part01"})
+          if (shown(mine.node, n) != -1) own_parts += n;
+      }
+      int on_it = 0;
+      for (const zeff::AnimDef* d = zeff::anim_find("myrmidon_move"); d; d = d->instance) on_it += d->node == mine.node && d->raw[0x98] == 2;
+      moving = std::max(moving, on_it);
+      // It drives once it sees the player.
+      if (frames >= 60 && frames % 900 == 60 && mine.o && mech3::program_vehicle_active(mine.o)) mech3::chain_player_near(mine.node, 50.0f);
+      for (zwep::WeaponDef& d : zwep::state().defs)
+        for (zwep::Projectile* q = d.active; q; q = q->next) {
+          if (q->state != 1) continue;
+          const auto it = by_node.find(q->owner);
+          if (it == by_node.end() || !seen.insert({q, q->spawn_at.x + q->spawn_at.z * 7.0f}).second) continue;
+          ++it->second->shots;
+          it->second->own_weapon += &d == zwep::find_def(weapon);
+        }
+      void* attacker = mech3::mech_last_attacker(mech3::mech_mission_player());
+      hits += attacker && attacker != last_attacker && attacker == mine.o;
+      last_attacker = attacker;
+      if (killed_at < 0 && mine.o && ((hits > 0 && mine.far > 60.0f) || frames > 8000)) {
+        killed_at = frames;
+        EXPECT(mech3::program_vehicle_kill(mine.o, mech3::mech_mission_player(), "AC10"));
+      }
+      if (killed_at > 0 && frames == killed_at + 5) {
+        dead_healthy = shown(mine.node, "healthy");
+        dead_wreck = shown(mine.node, "destroyed_myrmidon");
+        dead_dbase = shown(mine.node, "dbase_myrmidon");
+        for (const auto& [n, v] : all)
+          if (n != "myrmidon_01" && v.o && mech3::program_vehicle_active(v.o)) others_wrecked += shown(v.node, "destroyed") != 0;
+        for (const auto& [n, v] : all)
+          if (n.compare(0, 7, "bulldog") == 0 && mech3::program_vehicle_active(v.o)) killed_dog = v.o;
+        if (killed_dog) mech3::program_vehicle_kill(killed_dog, mech3::mech_mission_player(), "AC10");
+      }
+      if (killed_at > 0 && frames == killed_at + 10 && killed_dog) {
+        dog_wreck = shown(mech3::program_vehicle_node(killed_dog), "destroyed");
+        dog_healthy = shown(mech3::program_vehicle_node(killed_dog), "healthy");
+      }
+    };
+    CountingPump pump;
+    pump.limit = 12000;
+    pump.stop = [&] { return killed_at > 0 && frames >= killed_at + 200; };
+    app.run(pump);
+  }
+  const Of& mine = all["myrmidon_01"];
+  std::printf("  c1m2, %d core frames: myrmidon_01 health %.1f, %d of its weapon, healthy %d, wreck %d (dbase %d), the type's wreck %d\n",
+              frames, health, armed, start_healthy, start_wreck, start_dbase, type_wreck);
+  for (const auto& [n, v] : all)
+    std::printf("    %s: %.0f m driven, %.0f m away at most, %d shots, still for %d frames at most\n", n.c_str(), v.path, v.far, v.shots, v.longest_still);
+  std::printf("  its move animation on it %d; %d hits on the player; killed at %d: healthy %d, wreck %d (dbase %d), others' wrecks %d; a bulldog killed: healthy %d, wreck %d; %d free slots, %d live\n",
+              moving, hits, killed_at, dead_healthy, dead_wreck, dead_dbase, others_wrecked, dog_healthy, dog_wreck, chain_len, chain_live);
+  EXPECT(mine.o && std::fabs(health - std::atof(health_want)) < 0.01 && armed > 0);
+  EXPECT(bulldogs == std::atoi(dogs_want));
+  EXPECT(start_healthy == 1 && start_wreck == 0 && type_wreck == 0 && own_parts.empty());
+  EXPECT(mine.far > 60.0f && moving == 1);
+  EXPECT(mine.shots > 0 && mine.own_weapon == mine.shots && hits > 0);
+  EXPECT(dead_healthy == 0 && dead_wreck == 1 && dead_dbase == 1 && others_wrecked == 0);
+  EXPECT(dog_healthy == 0 && dog_wreck == 1);
+  EXPECT(chain_live == 0 && chain_len > 0);
+  vehicle_run_reset();
+}
+
+// A saved game from before the new vehicle (BT-290): the animations of c1m1 saved on the game's own files, then given to
+// c1m2 on the game's files and on the changed ones. The save names animations by place and name and nodes by place
+// (docs/save.md): the game's own must come back the same, the new ones untouched.
+TEST(new_vehicle_takes_an_older_save_headless) {
+  const char* mod = std::getenv("MW3_VEHICLE_MOD");
+  if (!have_game() || !mod || !*mod) {
+    std::printf("  MW3_VEHICLE_MOD not set: skipped (tools/weapon-patch/test_vehicle_load.py sets it)\n");
+    return;
+  }
+  SavedMounts keep;
+  FakeWindow window;
+  FakeAlert alert;
+  FakeClock clock;
+  FakeScreen screen;
+  platform::SilentSoundOutput sound;
+  mech3::MountFiles files;
+  mech3::Platform p;
+  p.window = &window, p.alert = &alert, p.clock = &clock, p.movie_clock = &fast_movie_clock(), p.screen = &screen, p.sound = &sound, p.files = &files;
+  const std::string dir = temp_dir("new_vehicle_old_save"), save = dir + "/old.sav";
+  // A world's nodes as the load leaves them, the first `n` (the file's own): shown or hidden; the animations' statuses.
+  struct State {
+    std::vector<uint8_t> shown, status;
+    std::vector<std::string> names, anims;
+    bool loaded = false;
+  };
+  auto play = [&](bool changed, int32_t number, bool write, bool read) {
+    State st;
+    zutl::mounts() = zutl::Mounts{};
+    zutl::mount(MW3_GAME_DIR);
+    if (changed) zutl::mount_front(std::string(mod) + "/");
+    zutl::set_write_dir(dir);
+    vehicle_run_reset();
+    {
+      VehicleRun run(p, number);
+      int frames = 0;
+      run.engine.on_present = [&](int) {
+        if (run.app.current() != &mech3::states().core) return;
+        ++frames;
+        if (write && frames == 60) {  // some buildings gone, so the save has more than a fresh world
+          int started = 0;
+          for (int32_t i = 1; i < zeff::anim().def_count(); i += 7) {
+            zeff::AnimDef* d = (zeff::anim().defs + i);
+            if (d->raw[0x98] != 5 && zeff::anim_find_in_tree(d->node, "healthy") && zeff::anim_find_in_tree(d->node, "destroyed"))
+              started += zeff::anim_start(d, nullptr, 0, 0, 0) != nullptr;
+          }
+          std::printf("  c1m1: %d destroy animations started\n", started);
+        }
+        if (write && frames == 200) st.loaded = zsave::save(save.c_str(), 2);
+        if (frames == 3) {
+          if (read) st.loaded = zsave::load(save.c_str(), 2);
+          for (int32_t i = 0; i < 9560 + 33; ++i) {
+            const zcls::Node* n = zcls::node_at(i);
+            st.shown.push_back((n->flags() & 4) != 0), st.names.push_back(n->name());
+          }
+          for (int32_t i = 1; i < zeff::anim().def_count(); ++i)
+            st.status.push_back((zeff::anim().defs + i)->raw[0x98]), st.anims.push_back((zeff::anim().defs + i)->name());
+        }
+      };
+      CountingPump pump;
+      pump.limit = 3000;
+      pump.stop = [&] { return frames >= (write ? 201 : 30); };
+      run.app.run(pump);
+    }
+    return st;
+  };
+  const bool saved = play(false, 1, true, false).loaded;
+  const State fresh = play(false, 2, false, false), stock = play(false, 2, false, true), with = play(true, 2, false, true),
+              clean = play(true, 2, false, false);
+  int restored = 0, nodes_off = 0, anims_off = 0, new_off = 0;
+  std::string first;
+  constexpr size_t kList = 9560;  // c1's own nodes
+  for (size_t i = 0; i < kList && i < with.shown.size(); ++i) {
+    if (stock.names[i] != with.names[i]) continue;  // a free slot, used by the mission
+    restored += stock.shown[i] != fresh.shown[i];
+    if (stock.shown[i] != with.shown[i] && ++nodes_off == 1) first = stock.names[i];
+  }
+  for (size_t i = kList; i < with.shown.size(); ++i) new_off += with.shown[i] != clean.shown[i];
+  int status_restored = 0;
+  for (size_t i = 0; i < stock.status.size() && i < with.status.size(); ++i) {
+    status_restored += stock.status[i] != fresh.status[i];
+    anims_off += stock.status[i] != with.status[i] || stock.anims[i] != with.anims[i];
+  }
+  std::printf("  the save put back %d nodes and %d animations; on the changed files %d nodes%s%s and %d animations differ from that, %d of the new nodes changed; %zu and %zu animations\n",
+              restored, status_restored, nodes_off, first.empty() ? "" : " first ", first.c_str(), anims_off, new_off,
+              stock.status.size(), with.status.size());
+  EXPECT(saved && stock.loaded && with.loaded);
+  EXPECT(restored > 0 && status_restored > 0);
+  EXPECT(nodes_off == 0 && anims_off == 0 && new_off == 0);
+  EXPECT(with.status.size() == stock.status.size() + 2);
+  vehicle_run_reset();
+}
+
 // c1m2's static models get their baked light once they settle: 160 frames
 // after a node last changed (+0xc4) the draw bakes its model (0x00544ed0) and
 // stamps the node (+0xc0, 0x004ed980), then reads the bake. The program left
