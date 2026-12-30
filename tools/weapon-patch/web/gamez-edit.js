@@ -394,9 +394,17 @@
         });
       });
       c.parent_count = who.length;
+      // A model no node uses can't be read back from the .zbd: one only these nodes use is changed where it is.
+      if (nodes.filter(function (n) { return n.model_index === mo; }).length === who.length) {
+        models[mo] = c;
+        changes.push(ch('models.json', 'Put model ' + mo + '\'s polygons on the copied material' + (matKeys.length > 1 ? 's' : ''),
+          'No other node uses this model, so it needs no copy, and its node keeps its number.', mo, 'material_index', matKeys,
+          matKeys.map(function (x) { return newMat[x]; }), '"material_index": ' + newMat[matKeys[0]]));
+        return;
+      }
       newModel[mo] = models.length;
       models.push(c);
-      models[mo].parent_count = Math.max(0, models[mo].parent_count - who.length);
+      models[mo].parent_count = Math.max(1, models[mo].parent_count - who.length);
       changes.push(ch('models.json', 'Copied model ' + mo + ' as model ' + newModel[mo] + ', its polygons on the copied material' +
         (matKeys.length > 1 ? 's' : ''),
         'Model ' + mo + ' may be used by other nodes, so it was copied and only the copy points at the new material.',
@@ -406,6 +414,7 @@
     });
     picked.forEach(function (i) {
       var old = nodes[i].model_index;
+      if (!(old in newModel)) return;
       nodes[i].model_index = newModel[old];
       changes.push(ch('nodes.json', 'Pointed the node ' + nodes[i].name + ' at the copied model',
         'A node picks its model by number; this one now uses the copy, which has the new texture.',

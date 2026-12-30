@@ -415,7 +415,10 @@ none says "World not recognized" and is edited all the same. The page names its 
 
 Nodes go at the end, so the chain of free node slots is moved past them (`docs/gamez.md`, Adding nodes: the last free slot's
 `parent_indices`, or `node_last_free` when the chain starts at the list's end), and a model's `parent_count` stays the number of
-nodes that use it. The sizes in `metadata.json` are raised when the new counts reach them. Every operation checks first and
+nodes that use it. A model that only the changed nodes use is changed where it is, not copied: `unzbd` won't read a file with
+a model no node uses. The page made such files before, when one of the game's own nodes got its own texture; the game loads them
+as usual, and the page now reads them too (`unzbd` still doesn't: drop the file on the page, make an edit and use the
+file it gives back). The sizes in `metadata.json` are raised when the new counts reach them. Every operation checks first and
 changes nothing when it refuses. Numbers come from the real array lengths.
 
 **A new texture name** is only a name in `textures.json`. At mission load the game looks for a picture of that name (without
@@ -444,7 +447,8 @@ the chain, shared things untouched, refusals changing nothing, the gamez check q
 from both, the world each made-up world is taken for and its line) and switches off each step in turn;
 `test_gamez_edit.py --stock DIR --rezbd PROGRAM` runs every operation on the stock worlds (from `unzbd`) and writes each
 result with `rezbd`; `test_gamez_edit.py --worlds [GAME]` has both twins name each stock world's `gamez.zbd` as unpacked by the
-page's wasm (`--extra FILE=WORLD` adds an edited one).
+page's wasm (`--extra FILE=WORLD` adds an edited one). `test_gamez_edit.py --again [GAME]` gives the game's own nodes and
+vehicles new textures on each world, and the page must be able to read each file it wrote.
 `test_gamez_zbd.py` holds the wasm to `unzbd` and `rezbd` on the game's own worlds (`wasm/README.md`).
 `test_gamez_page.py` runs the page itself in a headless Chrome on t1, files dropped and chosen as a modder does: after
 "Start over" the page must be as a fresh one (no files, no edits) and the next download the bytes a fresh page gives,

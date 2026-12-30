@@ -246,12 +246,12 @@ def main(argv):
         missed = []
         for old, new in BREAKS:
             src = (WEB / 'gamez-zbd.js').read_text()
-            assert src.count(old) == 1, old
+            assert old in src, old  # mechlibPack, further down, repeats two of them
             d = Path(tmp) / f'break{abs(hash(old))}' / 'web'
             d.mkdir(parents=True)
             for f in ('gamez-zbd.js', 'gamez-edit.js', 'gamez-check.js'):
                 shutil.copy(WEB / f, d / f)
-            (d / 'gamez-zbd.js').write_text(src.replace(old, new))
+            (d / 'gamez-zbd.js').write_text(src.replace(old, new, 1))
             caught = check_world('c4b', game, unzbd, rezbd, weapons, wasm, d, tmp)  # the smallest world
             print(f'break {old[:60]!r}: {"caught, " + str(len(caught)) + " failing" if caught else "MISSED"}')
             if not caught:

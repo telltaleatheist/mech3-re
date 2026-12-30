@@ -8,6 +8,7 @@ result. Then each guarded step is switched off, in either file, and the cases mu
     python3 tools/weapon-patch/test_gamez_edit.py --stock DIR [--rezbd PROGRAM]
     python3 tools/weapon-patch/test_gamez_edit.py --worlds [GAME] [--extra FILE=WORLD ...]
     python3 tools/weapon-patch/test_gamez_edit.py --stock-turrets [GAME]
+    python3 tools/weapon-patch/test_gamez_edit.py --again [GAME] [--no-breaks]
 
 --stock: DIR holds <world>-gamez.zip (unzbd's output for c1, c2, c3, c4, c4b) and weapons.zrd.json; each operation is
 run on each world by both twins and checked; with --rezbd each result is also written back by mech3ax's rezbd.
@@ -16,6 +17,10 @@ isn't there), unpacked by the page's wasm, must be named as that world by both t
 another gamez.zbd and the world it must be named as (FILE= for "not recognized").
 --stock-turrets: c1's gamez.zbd under GAME/zbd (default as --worlds) gets the ready-made turrets (rbunk, lastower) from
 both twins, which must agree; the result is checked, searched as the game does, and packed by the page's wasm.
+--again: a file the page wrote is one it can read (BT-294): on each world under GAME/zbd, a new texture for the game's own
+laser_red.flt, and own textures for each of its vehicles, twice over on one of them, packed by the page's wasm and read
+back; both twins agree; and a file with a model no node uses, as the page wrote them before, is read too, only that
+model's count changed. The breaks: the model copied always, and the reader's mending off.
 Needs Python 3 and Node 18 or later. Without --stock or --worlds no game files: every world here is made up.
 """
 import copy
@@ -287,15 +292,15 @@ def texts(w):
 def cases():
     return [
         ('texture on a node with a model', world, ['own_texture', 'beam', 'beam_new'],
-         {'textures': 3, 'materials': 4, 'models': 6, 'node_model': {'6': 5}, 'parent_count': {'0': 0, '5': 1},
+         {'textures': 3, 'materials': 4, 'models': 5, 'node_model': {'6': 0}, 'parent_count': {'0': 1}, 'own': [0],
           'chain': 17}),
         ('texture on a weapon root with no model finds its child', world, ['own_texture', 'laser_red.flt', 'beam_new'],
-         {'textures': 3, 'materials': 4, 'models': 6, 'node_model': {'6': 5}}),
+         {'textures': 3, 'materials': 4, 'models': 5, 'node_model': {'6': 0}, 'own': [0]}),
         ('texture: two nodes show a model, none chosen', world, ['own_texture', 'hvy.flt', 'g_new'],
          'refuse: choose which'),
-        ('texture: two nodes picked, one model copy for both', world, ['own_texture', 'hvy.flt', 'g_new', [9, 10]],
-         {'textures': 3, 'materials': 4, 'models': 6, 'node_model': {'9': 5, '10': 5}, 'parent_count': {'1': 0,
-                                                                                                         '5': 2}}),
+        ('texture: both nodes of a model picked, no copy needed', world, ['own_texture', 'hvy.flt', 'g_new', [9, 10]],
+         {'textures': 3, 'materials': 4, 'models': 5, 'node_model': {'9': 1, '10': 1}, 'parent_count': {'1': 2},
+          'own': [1]}),
         ('texture: one of two picked', world, ['own_texture', 'hvy.flt', 'g_new', [10]],
          {'models': 6, 'node_model': {'9': 1, '10': 5}, 'parent_count': {'1': 1, '5': 1}}),
         ('texture: a node that is not under the root', world, ['own_texture', 'hvy.flt', 'g_new', [6]],
@@ -308,8 +313,8 @@ def cases():
         ('texture: unknown node', world, ['own_texture', 'nope', 'x_new'], 'refuse: no node named'),
         ('texture: two nodes with the name', ambiguous, ['own_texture', 'beam', 'x_new'], 'refuse: Give the number'),
         ('texture: the second of two by number', ambiguous, ['own_texture', 17, 'x_new'],
-         {'node_model': {'17': 5}}),
-        ('texture: raises the sizes it reaches', small_arrays, ['own_texture', 'beam', 'beam_new'],
+         {'node_model': {'17': 5}, 'parent_count': {'0': 1, '5': 1}}),
+        ('texture: raises the sizes it reaches', small_arrays, ['own_texture', 'hvy.flt', 'beam_new', [10]],
          {'sizes': {'material_array_size': 5, 'model_array_size': 7}}),
         ('copy a weapon node', world, ['copy_node', 'laser_red.flt', 'railgun.flt'],
          {'nodes': 19, 'parent_count': {'0': 2}, 'chain': 19, 'copied': {'17': 'railgun.flt', '18': 'beam'},
@@ -723,8 +728,13 @@ def judge_case(name, expect, got):
             bad.append(f'{name}: an original entry of {k} was edited')
     for i, m in enumerate(base['models']):
         got_m = {k: v for k, v in w['models'][i].items() if k != 'parent_count'}
-        if got_m != {k: v for k, v in m.items() if k != 'parent_count'} and not (expect.get('streak') and i == 2):
+        if got_m != {k: v for k, v in m.items() if k != 'parent_count'} and not (expect.get('streak') and i == 2) and \
+                i not in expect.get('own', []):
             bad.append(f'{name}: original model {i} was edited')
+    # a model no node uses can't be read back from the .zbd: no edit may leave one
+    for i, m in enumerate(w['models']):
+        if m['parent_count'] < 1 and (i >= len(base['models']) or base['models'][i]['parent_count'] > 0):
+            bad.append(f'{name}: model {i} is left without a node')
     return bad
 
 
@@ -940,8 +950,10 @@ BREAKS = [
      "    return JSON.parse(JSON.stringify(v));"),
     (PY, "models[mo]['parent_count'] += 1", "models[mo]['parent_count'] += 0"),
     (JS, "models[mo].parent_count += 1;", "models[mo].parent_count += 0;"),
-    (PY, "models[mo]['parent_count'] = max(0, models[mo]['parent_count'] - len(who))", "pass"),
-    (JS, "models[mo].parent_count = Math.max(0, models[mo].parent_count - who.length);", ""),
+    (PY, "models[mo]['parent_count'] = max(1, models[mo]['parent_count'] - len(who))", "pass"),
+    (JS, "models[mo].parent_count = Math.max(1, models[mo].parent_count - who.length);", ""),
+    (PY, "if sum(n.get('model_index') == mo for n in nodes) == len(who):", "if False:"),
+    (JS, "if (nodes.filter(function (n) { return n.model_index === mo; }).length === who.length) {", "if (false) {"),
     (PY, "world['nodes'][last]['parent_indices'] = [new]", "pass"),
     (JS, "world.nodes[last].parent_indices = [nw];", ""),
     (PY, "world['metadata']['node_last_free'] = new\n", "pass\n"),
@@ -1202,7 +1214,117 @@ def stock_turrets(game):
     return bad
 
 
+AGAIN_RUN = r'''
+const fs = require('fs'), path = require('path');
+const [web, zbd, out] = process.argv.slice(1);
+const E = require(path.join(web, 'gamez-edit.js')), Z = require(path.join(web, 'gamez-zbd.js'));
+// The file holds 32-bit floats: a fraction is compared as one, whole numbers exactly.
+const flat = (t) => JSON.stringify(JSON.parse(t, (k, v) => (
+  typeof v === 'number' && !Number.isInteger(v) ? Math.fround(v) : v)));
+Z.load(fs.readFileSync(path.join(web, 'mech3ax-gamez.wasm'))).then((z) => {
+  const files = z.unpack(new Uint8Array(fs.readFileSync(zbd))), bad = [], jobs = [];
+  E.FILES.forEach((f) => fs.writeFileSync(path.join(out, f), files[f]));
+  const w0 = E.worldFromFiles(files);
+  const again = (what, w) => {
+    const texts = E.worldToFiles(w), used = new Set(w.nodes.map((n) => n.model_index));
+    const alone = w.models.filter((m, i) => !used.has(i) || m.parent_count < 1).length;  // the page's reader mends these
+    if (alone) bad.push(what + ': ' + alone + ' models left without a node');
+    let back;
+    try { back = z.unpack(z.pack(texts)); } catch (e) {
+      bad.push(what + ': can\'t be read back: ' + String(e).split('\n')[0]);
+      return;
+    }
+    if (!E.FILES.every((f) => flat(back[f]) === flat(texts[f]))) bad.push(what + ': reads back different');
+  };
+  const w = E.worldFromFiles(files);
+  const did = E.ownTexture(w, 'laser_red.flt', 'again');
+  jobs.push({ op: 'own_texture', args: ['laser_red.flt', 'again'], report: did, models: w.models, nodes: w.nodes });
+  again('laser_red.flt', w);
+  E.vehiclesIn(w0).forEach((v, k) => {
+    const x = E.worldFromFiles(files);
+    const can = E.vehicleTextures(x, v).textures.filter((t) => t.others.length && !t.cycles).map((t) => t.name);
+    if (!can.length) return;
+    const one = k === 0 && can.length > 1 ? can.splice(0, 1) : null;  // the first vehicle's in two goes
+    if (one) E.ownTextures(x, v, one, 'agn_');
+    const r = E.ownTextures(x, v, can, 'agn_');
+    jobs.push({ op: 'own_textures', args: [v, can, 'agn_'], first: one, report: r, models: x.models, nodes: x.nodes });
+    again(w0.nodes[v].name + (one ? ', in two goes' : ''), x);
+  });
+  // A file as the page wrote it before: a model that no node uses.
+  const y = E.worldFromFiles(files), stray = JSON.parse(JSON.stringify(y.models[0]));
+  stray.parent_count = 0;
+  y.models.push(stray);
+  y.metadata.model_array_size = Math.max(y.metadata.model_array_size, y.models.length + 1);
+  const texts = E.worldToFiles(y);
+  stray.parent_count = 1;
+  const want = E.worldToFiles(y), bytes = z.pack(texts), copy = bytes.slice();
+  try {
+    const back = z.unpack(bytes);
+    if (!E.FILES.every((f) => flat(back[f]) === flat(want[f]))) bad.push('a model without a node: more than its count changed');
+  } catch (e) { bad.push('a model without a node: ' + String(e).split('\n')[0]); }
+  if (!bytes.every((b, i) => b === copy[i])) bad.push('the reader changed the bytes it was given');
+  fs.writeFileSync(path.join(out, 'jobs.json'), JSON.stringify({ bad, jobs }));
+}).catch((e) => { console.error(e); process.exit(1); });
+'''
+
+
+def again(game, web, worlds, twins=True):
+    m, bad = load_python(PY), []
+    for world_name in worlds:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            r = subprocess.run(['node', '-e', AGAIN_RUN, str(web), str(Path(game) / 'zbd' / world_name / 'gamez.zbd'),
+                                str(tmp)], capture_output=True, text=True, timeout=900)
+            if r.returncode:
+                bad.append(f'{world_name}: node failed: {r.stderr.strip()[-300:]}')
+                continue
+            got = json.loads((tmp / 'jobs.json').read_text())
+            bad += [f'{world_name}: {b}' for b in got['bad']]
+            stock = m.world_from_files({f: (tmp / f).read_text() for f in FILES}) if twins else None
+            for j in got['jobs'] if twins else []:
+                w = copy.deepcopy(stock)
+                if j.get('first'):
+                    m.own_textures(w, j['args'][0], j['first'], 'agn_')
+                report = getattr(m, j['op'])(w, *j['args'])
+                if json.loads(json.dumps([report, w['models'], w['nodes']])) != [j['report'], j['models'], j['nodes']]:
+                    bad.append(f'{world_name}: python and the page differ on {j["op"]} {j["args"][0]}')
+            print(f'{world_name}: {len(got["jobs"])} edits of the game\'s own nodes, {len(got["bad"])} failing')
+    return bad
+
+
+def again_main(argv, game):
+    worlds = ('c1', 'c2', 'c3', 'c4', 'c4b', 't1')
+    if not (Path(game) / 'zbd' / 'c1' / 'gamez.zbd').is_file():
+        print(f'no game folder at {game}: skipped')
+        return 0
+    bad = again(game, HERE / 'web', worlds)
+    for f in bad:
+        print('FAIL', f)
+    print('again:', 'every file reads back' if not bad else f'{len(bad)} failed')
+    if bad or '--no-breaks' in argv:
+        return 1 if bad else 0
+    missed = 0
+    for f, old, new in (
+            ('gamez-edit.js', 'if (nodes.filter(function (n) { return n.model_index === mo; }).length === who.length) {',
+             'if (false) {'),
+            ('gamez-zbd.js', 'bytes = mendModels(bytes);', '')):
+        with tempfile.TemporaryDirectory() as tmp:
+            web = Path(tmp) / 'web'
+            shutil.copytree(HERE / 'web', web, ignore=shutil.ignore_patterns('site'))
+            src = (web / f).read_text()
+            assert src.count(old) == 1, old
+            (web / f).write_text(src.replace(old, new))
+            caught = again(game, web, ('c4b',), False)
+            print(f'break {f}: {old[:60]}: {"caught: " + caught[0][:150] if caught else "MISSED"}')
+            missed += not caught
+    return 1 if missed else 0
+
+
 def main(argv):
+    if '--again' in argv:
+        k = argv.index('--again')
+        given = k + 1 < len(argv) and not argv[k + 1].startswith('--')
+        return again_main(argv, argv[k + 1] if given else str(HERE.parents[1] / 'game' / 'mw3-1.2'))
     if '--worlds' in argv:
         k = argv.index('--worlds')
         game = argv[k + 1] if k + 1 < len(argv) and not argv[k + 1].startswith('--') else str(HERE.parents[1] / 'game' / 'mw3-1.2')

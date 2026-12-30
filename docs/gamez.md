@@ -230,7 +230,8 @@ Read (`file ecx`), returns the size, 0 or -1:
    (logged twice on the early failures).
 4. For each of the `size` slots: if parent count (+0x0c) < 1 and the first
    0x5c bytes are not all zero, log `Reading GameZ Model3D buffer data for
-   model that has no parents.` (no effect). Then **0x538a70(file ecx, model
+   model that has no parents.` (no effect: the report is a stub; such a model is read as any other, and freed by
+   0x5392c0 at the next sweep; mech3ax refuses the file, and the weapons page's reader mends it, BT-294). Then **0x538a70(file ecx, model
    edx)** reads its arrays. Free slots have zero counts, so it reads nothing
    for them.
 

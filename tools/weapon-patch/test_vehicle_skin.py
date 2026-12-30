@@ -228,7 +228,13 @@ def judge_ok(name, before, got, vehicle, names):
     for k in ('textures', 'materials'):
         if w[k][:len(before[k])] != before[k]:
             bad.append(f'{name}: an old entry of {k} changed')
+    its, todo = set(), [i for i, n in enumerate(before['nodes']) if n['name'] == vehicle and not n['parent_indices']]
+    while todo:
+        its.add(todo[-1])
+        todo += before['nodes'][todo.pop()]['child_indices']
     for k, m in enumerate(before['models']):
+        if all(i in its for i, n in enumerate(before['nodes']) if n['model_index'] == k):
+            continue  # the vehicle's alone: changed where it is
         if m and dict(m, parent_count=0) != dict(w['models'][k], parent_count=0):
             bad.append(f'{name}: model {k} changed')
     if len(w['textures']) != len(before['textures']) + len(names):

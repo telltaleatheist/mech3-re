@@ -8,6 +8,21 @@
 
   var FILES = ['metadata.json', 'textures.json', 'materials.json', 'models.json', 'nodes.json'];
 
+  // An earlier version of the page could leave a model that no node uses, which mech3ax won't read (the game does): its
+  // count of nodes, +0x0c of its 0x60 bytes, is made 1. Free slots are 0x5c zero bytes. docs/gamez.md, 3.
+  function mendModels(bytes) {
+    var v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), out = null;
+    if (bytes.length < 0x24 || v.getUint32(0, true) !== 0x02971222) return bytes;
+    var at = v.getUint32(0x14, true), size = at + 12 <= bytes.length ? v.getInt32(at, true) : 0;
+    for (var i = 0, p = at + 12; i < size && p + 0x60 <= bytes.length; i++, p += 0x60) {
+      if (v.getInt32(p + 0x0c, true) !== 0) continue;
+      if (!bytes.subarray(p, p + 0x5c).some(function (b) { return b !== 0; })) continue;
+      out = out || new Uint8Array(bytes);
+      out[p + 0x0c] = 1;
+    }
+    return out || bytes;
+  }
+
   // A promise of { unpack(bytes) -> { 'metadata.json': text, ... }, pack(files) -> bytes }, from the .wasm's bytes.
   // Each call throws an Error with mech3ax's message when the file isn't one it takes.
   function load(wasmBytes) {
@@ -25,6 +40,7 @@
 
       return {
         unpack: function (bytes) {
+          bytes = mendModels(bytes);
           var p = put(bytes), r;
           try { r = x.gamez_unpack(p, bytes.length); } finally { x.dealloc(p, bytes.length); }
           if (r !== 0) throw new Error(message());

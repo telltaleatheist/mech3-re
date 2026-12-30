@@ -311,9 +311,19 @@ def apply_textures(world, names, picked, material_list):
                 if pm['material_index'] in new_mat:
                     pm['material_index'] = new_mat[pm['material_index']]
         c['parent_count'] = len(who)
+        # A model no node uses can't be read back from the .zbd: one only these nodes use is changed where it is.
+        if sum(n.get('model_index') == mo for n in nodes) == len(who):
+            models[mo] = c
+            changes.append(ch('models.json', f'Put model {mo}\'s polygons on the copied '
+                              f'material{"s" if len(new_mat) > 1 else ""}',
+                              'No other node uses this model, so it needs no copy, and its node keeps its number.',
+                              index=mo, field='material_index', old=[x for x in new_mat],
+                              new=[new_mat[x] for x in new_mat],
+                              search=f'"material_index": {new_mat[next(iter(new_mat))]}'))
+            continue
         new_model[mo] = len(models)
         models.append(c)
-        models[mo]['parent_count'] = max(0, models[mo]['parent_count'] - len(who))
+        models[mo]['parent_count'] = max(1, models[mo]['parent_count'] - len(who))
         changes.append(ch('models.json', f'Copied model {mo} as model {new_model[mo]}, its polygons on the copied '
                           f'material{"s" if len(new_mat) > 1 else ""}',
                           f'Model {mo} may be used by other nodes, so it was copied and only the copy points at the '
@@ -323,6 +333,8 @@ def apply_textures(world, names, picked, material_list):
         made.append({'kind': 'model', 'index': new_model[mo], 'from': mo})
     for i in picked:
         old = nodes[i]['model_index']
+        if old not in new_model:
+            continue
         nodes[i]['model_index'] = new_model[old]
         changes.append(ch('nodes.json', f'Pointed the node {nodes[i]["name"]} at the copied model',
                           'A node picks its model by number; this one now uses the copy, which has the new texture.',
