@@ -156,6 +156,11 @@ const base = 'http://127.0.0.1:' + port;
       return await js(`window.__dl[${n}].blob.arrayBuffer().then(async (b) => ({ name: window.__dl[${n}].name, size: b.byteLength,
         sha256: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', b))).map((x) => x.toString(16).padStart(2, '0')).join('') }))`);
     },
+    async arm(on) {  // the turret form's arm box: set, or as it stands
+      return await js(`(() => { const b = document.getElementById('ge-arm'); if (${on !== undefined} && b.checked !== ${!!on}) b.click();
+        return { on: b.checked, shown: b.offsetParent !== null, hint: b.closest('label').nextElementSibling.textContent }; })()`);
+    },
+    async guns() { return await js(`!!document.querySelector('#gamez-edit .ge-guns')`); },
     async snapshot() {
       return await js(`(() => ({ html: document.getElementById('gamez-edit').innerHTML,
         op: (document.getElementById('ge-op') || {}).value || null, input: document.getElementById('ge-files').value }))()`);
@@ -187,18 +192,23 @@ Z.load(fs.readFileSync(path.join(web, 'mech3ax-gamez.wasm'))).then((z) => {
 # The turret runs' downloads as the page's code gives them (gamez-edit.js, the wasm, turret-edit.js), straight in Node.
 TURRET_WANT = r"""
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
-const [web, c1, reader, spec, slits, marker] = process.argv.slice(1);
+const [web, c1, reader, spec, slits, marker, arm, dst] = process.argv.slice(1);
 const Z = require(path.join(web, 'gamez-zbd.js')), E = require(path.join(web, 'gamez-edit.js')), T = require(path.join(web, 'turret-edit.js'));
 Z.load(fs.readFileSync(path.join(web, 'mech3ax-gamez.wasm'))).then((z) => {
   const w = E.worldFromFiles(z.unpack(new Uint8Array(fs.readFileSync(c1))));
   const st = E.turretSettings(spec), given = JSON.parse(slits);
-  const r = E.makeTurrets(w, spec, st.shape, given || st.slits, null, null, null, 1, st.at, JSON.parse(marker));
+  const r = E.makeTurrets(w, spec, st.shape, given || st.slits, null, null, null, 1, st.at, JSON.parse(marker), arm === 'arm');
+  if (dst) fs.writeFileSync(dst, z.pack(E.worldToFiles(w)));
   const entries = r.turrets.map((t) => E.turretEntry(t, st.weapon, st.fire_rate, st.fire_limits, null));
   const sum = (b) => ({ size: b.length, sha256: crypto.createHash('sha256').update(b).digest('hex') });
   // The heights as the game would read them from the packed file: 0.65 and 0.5 of the box's height over the gun.
   const back = E.worldFromFiles(z.unpack(z.pack(E.worldToFiles(w))));
   const heights = r.turrets.map((t) => {
     const n = back.nodes.find((x) => x.name === t.name), y = n.data.Object3d.transform.RotateTranslateScale.translate.y;
+    if (arm === 'arm') {  // the raised arm's box, on the part under the turret's node
+      const b = back.nodes[n.child_indices[0]].node_bbox;
+      return [y + 0.65 * (b.b.y - b.a.y), y + 0.5 * (b.b.y - b.a.y)];
+    }
     const tall = n.flags.bbox_model ? n.model_bbox.b.y - n.model_bbox.a.y : 8;
     return [y + 0.65 * tall, y + 0.5 * tall];
   });
@@ -226,8 +236,19 @@ def turret_runs(node, port, url, game):
                                    ['drop_reader', '/worlds/reader.zbd']])
     low = run(node, port, url, [['open'], ['drop', '/worlds/c1.zbd', 'gamez.zbd'], ['set', 'ge-op', 'turret'],
                                 ['set', 'ge-node', 'rbunk'], ['set', 'ge-marker', '1'], ['go']])
+    # The laser towers: the arm's box is ticked for them alone; unticked, the towers stay as they were; and the edit for
+    # towers made turrets before gives the very file the first run gave, with no reader.zbd step.
+    tower = run(node, port, url, [['open'], ['drop', '/worlds/c1.zbd', 'gamez.zbd'], ['set', 'ge-op', 'turret'],
+                                  ['set', 'ge-node', 'rbunk'], ['arm'], ['set', 'ge-node', 'lastower'], ['arm'], ['go'],
+                                  ['download'], ['drop_reader', '/worlds/reader.zbd']])
+    stiff = run(node, port, url, [['open'], ['drop', '/worlds/c1.zbd', 'gamez.zbd'], ['set', 'ge-op', 'turret'],
+                                  ['set', 'ge-node', 'lastower'], ['arm', False], ['go'], ['download'],
+                                  ['drop_reader', '/worlds/reader.zbd']])
+    later = run(node, port, url, [['open'], ['drop', '/worlds/still.zbd', 'gamez.zbd'], ['set', 'ge-op', 'arm'], ['go'],
+                                  ['guns'], ['download']])
     bad = []
-    for name, got in (('rbunk', preset), ('rbunk01 with its table changed', table), ('a building not there', refused),
+    for name, got in (('lastower', tower), ('lastower, unticked', stiff), ('lastower, made before', later), ('rbunk',
+        preset), ('rbunk01 with its table changed', table), ('a building not there', refused),
                       ('the marker raised', raised), ('the marker below the gun', low)):
         errors = [g['error'] for g in got if isinstance(g, dict) and 'error' in g]
         if errors:
@@ -235,12 +256,21 @@ def turret_runs(node, port, url, game):
     if bad:
         return bad
     slits = [{'yaw': r[0], 'arc': r[1], 'height': r[2], 'out': r[3]} for r in MY_SLITS]
+    if tower[4]['shown'] or tower[4]['on'] or not tower[6]['shown'] or not tower[6]['on']:
+        bad.append(f'turrets: the arm\'s box is {tower[4]} for the bunkers and {tower[6]} for the towers')
+    if 'Only the naval laser towers' not in tower[4]['hint'] or '54.4 m' not in tower[6]['hint'] or 'slowly' not in tower[6]['hint']:
+        bad.append(f'turrets: the arm\'s hints are {tower[4]["hint"]!r} and {tower[6]["hint"]!r}')
+    if later[-3] != '' or later[-2] or later[-1] != tower[-2]:
+        bad.append(f'turrets, towers made before: refused {later[-3]!r}, a reader.zbd step {later[-2]}, {later[-1]} '
+            f'wanted {tower[-2]}')
     for name, got, spec, given, marker, up in (
+            ('lastower', tower, 'lastower', None, None, [54.406, 52.004]),
+            ('lastower, unticked', stiff, 'lastower', None, None, [56.5, 56.385]),
             ('rbunk', preset, 'rbunk', None, None, [3.4, 3.4]),
             ('rbunk01 with its table changed', table, 'rbunk01', slits, None, None),
             ('the marker raised', raised, 'rbunk', None, 6, [6.0, 5.4])):
         r = subprocess.run(['node', '-e', TURRET_WANT, str(WEB), str(c1), str(reader), spec, json.dumps(given),
-                            json.dumps(marker)],
+                            json.dumps(marker), 'arm' if name == 'lastower' else ''],
                            capture_output=True, text=True, timeout=600)
         if r.returncode:
             bad.append(f'turrets, {name}: the code failed: {r.stderr.strip()[-300:]}')
@@ -271,6 +301,10 @@ TURRET_BREAKS = [
     "          x.addEventListener('click', function () { inp.slits.splice(inp.slits.indexOf(row), 1); tr.remove(); });\n",
     "      if (guns.length) turretStep(out);\n",
     "      guns = guns.concat(report.turrets.map(function (t) { return turretEntry(t, weapon, rate, burst.length ? burst : null, null); }));\n",
+    # the arm's box: not read, not ticked for the towers, offered for any building
+    ("inp.at(), marker, inp.arm.checked);", "inp.at(), marker, false);"),
+    ("arm.checked = known; armRow.hidden = !known;", "arm.checked = false; armRow.hidden = !known;"),
+    ("arm.checked = known; armRow.hidden = !known;", "arm.checked = known; armRow.hidden = false;"),
     # the page's marker field not read
     ("      var marker = value(inp.marker) ? numberIn(inp.marker, 'Target marker height') : null;\n",
      "      var marker = null;\n"),
@@ -456,6 +490,11 @@ def turret_main(argv, game, chrome, node, tmp):
     shutil.copyfile(game / 'zbd' / 'c1' / 'gamez.zbd', tmp / 'worlds' / 'c1.zbd')
     shutil.copyfile(game / 'zbd' / 'reader.zbd', tmp / 'worlds' / 'reader.zbd')
     skin = '--skin' in argv
+    if not skin:  # the towers already made turrets, their arms still
+        subprocess.run(['node', '-e', TURRET_WANT, str(WEB), str(tmp / 'worlds' / 'c1.zbd'), str(tmp / 'worlds' /
+            'reader.zbd'),
+                        'lastower', 'null', 'null', '', str(tmp / 'worlds' / 'still.zbd')], check=True,
+                            capture_output=True, timeout=600)
     if skin:
         r = subprocess.run(['node', '-e', SKIN_WANT, str(WEB), str(tmp / 'worlds' / 'c1.zbd'), str(tmp / 'worlds' / 'myrmidon.zbd'),
                             json.dumps([[None, None], [['bulldog01', 'bulldog03', 'tanktrak'], 'desert_']])],
@@ -482,7 +521,7 @@ def turret_main(argv, game, chrome, node, tmp):
         bad = go(page('web'))
         for f in bad:
             print('FAIL', f)
-        ok = 'rbunk, a changed slit table, a raised marker and two refusals: the downloads are the code\'s'
+        ok = 'rbunk, a changed slit table, a raised marker, the towers with and without their arms and two refusals: the downloads are the code\'s'
         if skin:
             ok = f'{want[0]["names"]} and {want[1]["names"]}, two refusals: the downloads are the code\'s'
         print(f'{"skin" if skin else "turrets"}: {ok if not bad else f"{len(bad)} failures"}')

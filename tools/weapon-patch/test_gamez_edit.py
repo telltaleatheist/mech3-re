@@ -21,6 +21,7 @@ Needs Python 3 and Node 18 or later. Without --stock or --worlds no game files: 
 import copy
 import importlib.util
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -208,7 +209,71 @@ def no_healthy():
     return w
 
 
+# lastower's shape as the page knows it (gamez-edit.js, ARMS), written out here: 16 polygons, then the arm's 40, none
+# of whose points or normals the first 16 use.
+ARM_BOX = [[-6.763635, 39.99394, -8.510903], [6.763635, 56.002514, 8.961225]]
+TIP = [0.0, 56.0, -8.3]
+
+
+def towers(count=2):
+    """building() with lastower01 (17) and lastower02 (21), both showing model 5 made in the laser tower's shape."""
+    w = building(tuple(f'lastower0{k + 1}' for k in range(count)))
+    m = w['models'][5]
+    corner = [{k: ARM_BOX[(i >> b) & 1][b] for b, k in enumerate('xyz')} for i in range(8)]
+    m['vertices'] = [{'x': float(i % 3) - 1.0, 'y': float(i), 'z': float(i % 2)} for i in range(22)] + corner + \
+        [{'x': 0.1 * i, 'y': 45.0 + 0.1 * i, 'z': -0.2 * i} for i in range(30)]
+    m['normals'] = [{'x': 0.0, 'y': 1.0, 'z': 0.0} for _ in range(22)] + \
+        [{'x': 0.0, 'y': 0.0, 'z': 1.0} for _ in range(45)]
+    m['polygons'] = []
+    for i in range(56):
+        low, nv, nn = (0, 22, 22) if i < 16 else (22, 38, 45)
+        q, k = poly(0), i if i < 16 else i - 16
+        q['vertex_indices'] = [low + (3 * k + j) % nv for j in range(3)]
+        q['normal_indices'] = [low + (3 * k + j) % nn for j in range(3)]
+        m['polygons'].append(q)
+    for i, n in enumerate(w['nodes'][17:], 17):
+        n['flags'] = {'active': True, 'bbox_node': n['name'] == 'healthy', 'bbox_model': n['name'] == 'healthy',
+                      'bbox_child': False}
+        n['data']['Object3d'] = {'unk': 0.0, 'transform': 'Initial', 'signs': 128}
+    return w
+
+
+def still(change=None, marker=None, firepoints=1):
+    """towers() already made turrets, their arms still; then `change` (what a modder did to them since)."""
+    def build():
+        w = towers()
+        load_python(PY).make_turrets(w, 'lastower', 'circle', None, None, None, None, firepoints, TIP, marker)
+        if change:
+            change(w)
+        return w
+    return build
+
+
+def place_x(node, by):
+    node['data']['Object3d']['transform']['RotateTranslateScale']['translate']['x'] += by
+
+
+def no_box(w):  # as an earlier version of the page made them
+    for i in (25, 30):
+        w['nodes'][i]['flags'].update(bbox_node=False, bbox_model=False)
+
+
+def other_shape(w):
+    w['models'][5]['vertices'][25]['y'] += 1.0
+
+
+def shared_normal(w):
+    w['models'][5]['polygons'][20]['normal_indices'][0] = 3
+
+
 SLITS = [{'yaw': 180, 'arc': 30, 'height': 3.0, 'out': 10.5}, {'yaw': -90, 'arc': 45, 'height': 3.0, 'out': 10.5}]
+
+
+# What both towers' arms give: two models each (the second tower's keeps the stock one's number), no node but the guns',
+# healthy last, marker and centroid in meters up.
+ARMED = {'nodes': 35, 'models': 9, 'chain': 35, 'parent_count': {'5': 1, '6': 1, '7': 1, '8': 1},
+         'own_parts': [17, 21], 'last_child': {'17': 18, '21': 22},
+         'arms': {'17': [54.406, 52.004], '21': [54.406, 52.004]}}
 
 
 def texts(w):
@@ -321,6 +386,41 @@ def cases():
         ('turret: no such building', building, ['turret', 'shed', 'circle'], 'refuse: none named "shed" and a number'),
         ('turret: slits without any', building, ['turret', 'bunk01', 'slits', []], 'refuse: at least one slit'),
         ('turret: too many guns', building, ['turret', 'bunk01', 'slits', SLITS * 5], 'refuse: 9 at most'),
+        ('turret: a laser tower, its arm turning', towers,
+         ['turret', 'lastower', 'circle', None, None, None, None, 1, TIP, None, True], ARMED),
+        ('turret: the same with its marker raised', towers,
+         ['turret', 'lastower', 'circle', None, None, None, None, 1, TIP, 60.5, True],
+         dict(ARMED, arms={'17': [60.5, 56.692], '21': [60.5, 56.692]})),
+        ('turret: an arm on a building that has none', building, ['turret', 'bunk01', 'circle', None, None, None,
+            None, 1,
+                                                                  TIP, None, True], 'refuse: can only turn the arm of'),
+        ('turret: an arm with the gun elsewhere', towers,
+         ['turret', 'lastower', 'circle', None, None, None, None, 1, [0.0, 50.0, 0.0], None, True],
+         'refuse: only turn with a gun at its tip'),
+        ('turret: a tower that has a gun already', still(), ['turret', 'lastower', 'circle'],
+         'refuse: pick "Make a laser tower\'s arm turn" instead'),
+        ('arm: towers made turrets before', still(), ['arm', 'lastower'], ARMED),
+        ('arm: by an earlier version, without boxes', still(no_box), ['arm', 'lastower'], ARMED),
+        ('arm: one of the two', still(), ['arm', 'lastower02'],
+         {'models': 8, 'parent_count': {'5': 1, '6': 1, '7': 1}, 'arms': {'21': [54.406, 52.004]}}),
+        ('arm: the modder\'s raised marker is kept', still(marker=62.0), ['arm', 'lastower'],
+         dict(ARMED, arms={'17': [62.0, 57.846], '21': [62.0, 57.846]}, said='now 62 m up')),
+        ('arm: two firepoints', still(firepoints=2), ['arm', 'lastower01'], {'models': 8, 'arms': {'17': [54.406,
+            52.004]}}),
+        ('arm: done twice', still(lambda w: load_python(PY).turn_arms(w, 'lastower01')), ['arm', 'lastower01'],
+         'refuse: arm already turns with its gun'),
+        ('arm: no gun yet', towers, ['arm', 'lastower01'], 'refuse: has no gun from this page yet'),
+        ('arm: not a laser tower', building, ['arm', 'bunk01'], 'refuse: can only turn the arm of'),
+        ('arm: the second tower\'s gun moved: neither is changed', still(lambda w: place_x(w['nodes'][30], 1.0)),
+         ['arm', 'lastower'], 'refuse: lastower02\'s gun isn\'t at the tip of the arm'),
+        ('arm: the firepoint moved', still(lambda w: place_x(w['nodes'][29], 0.5)), ['arm', 'lastower01'],
+         'refuse: firepoint isn\'t where the page puts it'),
+        ('arm: the gun renamed', still(lambda w: w['nodes'][28].update(name='barrel')), ['arm', 'lastower01'],
+         'refuse: isn\'t built the way the page builds it'),
+        ('arm: the tower\'s model changed', still(other_shape), ['arm', 'lastower01'], 'refuse: isn\'t the game\'s '
+            'own shape'),
+        ('arm: the arm shares a normal with the rest', still(shared_normal), ['arm', 'lastower01'],
+         'refuse: isn\'t the game\'s own shape'),
         ('turret: three firepoints', building, ['turret', 'bunk01', 'circle', None, None, None, None, 3],
          'refuse: one or two firepoints'),
     ]
@@ -348,6 +448,8 @@ def call_py(m, world_, weapons_, op):
         elif op[0] == 'turret':
             r = m.make_turrets(world_, *args)
             r['entries'] = m.turrets_text([m.turret_entry(t, 'MGUN', 0.1, [1.0, 3.0]) for t in r['turrets']])
+        elif op[0] == 'arm':
+            r = m.turn_arms(world_, *args)
         else:
             r = m.weapon_look(world_, weapons_, *args)
     except m.EditError as e:
@@ -397,6 +499,7 @@ const out = cases.map((c) => {
       r = E.makeTurrets(w, ...a);
       r.entries = E.turretsText(r.turrets.map((t) => E.turretEntry(t, 'MGUN', 0.1, [1, 3], null)));
     }
+    else if (c.op[0] === 'arm') r = E.turnArms(w, ...a);
     else r = E.weaponLook(w, c.weapons, ...a);
     delete r.map;
     r.world = E.worldLine(E.recognize(JSON.parse(before)));
@@ -449,6 +552,76 @@ def judge_marks(name, nodes, i, want):
     if nodes[i]['flags']['bbox_model'] and (not nodes[i]['flags']['bbox_node'] or
                                             nodes[i]['node_bbox'] != nodes[i]['model_bbox']):
         bad.append(f'{name}: {nodes[i]["name"]} has no node box like its model box')
+    return bad
+
+
+def judge_arm(name, w, t, want, stock):
+    """A tower whose arm turns with its gun: the parts under one another, the two models together the stock one (the
+    arm, turned up 45 degrees at its pivot, on the stock points), the firepoint 0.3 m past the tip along the barrel, and
+    the marker and centroid the game makes from the turret's box: its children's, and its own model box when it has
+    one (0x4ecc00), 0.65 and 0.5 of the height (0x4a6b08)."""
+    n, bad = w['nodes'], []
+    h = next(c for c in n[t]['child_indices'] if n[c]['name'] == 'healthy')
+    chain = [h]
+    for nm in (n[t]['name'] + '_t1', 'healthy', 'turret', 'gun'):
+        kids = n[chain[-1]]['child_indices']
+        if [n[c]['name'] for c in kids] != [nm] or n[kids[0]]['parent_indices'] != [chain[-1]]:
+            return [f'{name}: under {n[chain[-1]]["name"]} are {[n[c]["name"] for c in kids]}, wanted {nm}']
+        chain.append(kids[0])
+    k, inner, turret, gun = chain[1:]
+    if n[t]['child_indices'][-1] != h or not n[h].get('child_array_ptr'):
+        bad.append(f'{name}: healthy isn\'t the last part, or has no child list')
+    if any(n[i]['model_index'] != -1 for i in (k, inner, turret)) or n[gun]['model_index'] == n[h]['model_index']:
+        bad.append(f'{name}: the arm isn\'t the gun\'s model alone')
+    base, arm = w['models'][n[h]['model_index']], w['models'][n[gun]['model_index']]
+
+    def moves(i):
+        x = n[i]['data']['Object3d']['transform']
+        if x == 'Initial':
+            return [0.0, 0.0, 0.0], 0.0
+        x = x['RotateTranslateScale']
+        return [x['translate'][c] for c in 'xyz'], x['rotate']['x']
+    pivot, _ = moves(k)
+
+    def out(v):  # from the gun's frame to the tower's, as the stock tower stands
+        _, a = moves(gun)
+        return [v[0] + pivot[0], v[1] * math.cos(a) - v[2] * math.sin(a) + pivot[1],
+                v[1] * math.sin(a) + v[2] * math.cos(a) + pivot[2]]
+    for what, part, polys, turned in (('the tower without its arm', base, stock['polygons'][:16], False),
+                                      ('the arm', arm, stock['polygons'][16:], True)):
+        if len(part['polygons']) != len(polys):
+            bad.append(f'{name}: {what} has {len(part["polygons"])} polygons, wanted {len(polys)}')
+            continue
+        worst = 0.0
+        for q, o in zip(part['polygons'], polys):
+            if [q['materials'], q['vertex_colors'], len(q['vertex_indices'])] != \
+                    [o['materials'], o['vertex_colors'], len(o['vertex_indices'])]:
+                bad.append(f'{name}: a polygon of {what} changed')
+            for a, b in zip(q['vertex_indices'], o['vertex_indices']):
+                v = [part['vertices'][a][c] for c in 'xyz']
+                worst = max(worst, *(abs(x - stock['vertices'][b][c]) for x, c in zip(out(v) if turned else v, 'xyz')))
+            for a, b in zip(q['normal_indices'] or [], o['normal_indices'] or []):
+                v = [part['normals'][a][c] for c in 'xyz']
+                v = [x - y for x, y in zip(out(v), pivot)] if turned else v
+                worst = max(worst, *(abs(x - stock['normals'][b][c]) for x, c in zip(v, 'xyz')))
+        if worst > 0.0001:
+            bad.append(f'{name}: {what} is up to {worst:.4f} off the stock tower at rest')
+    fire = [out(moves(c)[0]) for c in n[gun]['child_indices']]
+    tip = [0.0, 56.0 + 0.3 * math.sqrt(0.5), -8.3 - 0.3 * math.sqrt(0.5)]
+    mid = [sum(f[c] for f in fire) / len(fire) for c in range(3)]
+    if any(abs(a - b) > 0.002 for a, b in zip(mid, tip)):
+        bad.append(f'{name}: the shots leave from {mid}, wanted {tip}')
+    lo, hi = n[inner]['node_bbox']['a']['y'], n[inner]['node_bbox']['b']['y']
+    if n[k]['flags']['bbox_model']:
+        lo, hi = min(lo, n[k]['model_bbox']['a']['y']), max(hi, n[k]['model_bbox']['b']['y'])
+    got = [pivot[1] + 0.65 * (hi - lo), pivot[1] + 0.5 * (hi - lo)]
+    if any(abs(a - b) > 0.002 for a, b in zip(got, want)):
+        bad.append(f'{name}: the marker and centroid are {got}, wanted {want}')
+    top = [[n[gun]['model_bbox'][e][c] for c in 'xyz'] for e in 'ab']
+    if any(not top[0][i] - 0.001 <= v[c] <= top[1][i] + 0.001 for v in arm['vertices'] for i, c in enumerate('xyz')):
+        bad.append(f'{name}: the gun\'s box doesn\'t hold the arm')
+    if n[h]['child_bbox'] != {e: dict(zip('xyz', b)) for e, b in zip('ab', ARM_BOX)}:
+        bad.append(f'{name}: healthy\'s box for its children isn\'t the raised arm\'s')
     return bad
 
 
@@ -527,6 +700,8 @@ def judge_case(name, expect, got):
             bad.append(f'{name}: {nm}\'s parts are {sorted(f)}')
     for i, want in expect.get('marks', {}).items():
         bad += judge_marks(name, n, int(i), want)
+    for t, want in expect.get('arms', {}).items():
+        bad += judge_arm(name, w, int(t), want, still()()['models'][5])
     if 'said' in expect and not any(expect['said'] in c['why'] for c in g['report']['changes']):
         bad.append(f'{name}: no change says {expect["said"]!r}')
     if 'entries' in expect and expect['entries'] not in g_entries(got):
@@ -842,6 +1017,24 @@ BREAKS = [
     (JS, "if (!(marker >= g.at[1] - 0.001)) {", "if (false) {"),
     (PY, "g['tall'] = max(mm((marker - g['at'][1]) / MARKER), 0.0)", "g['tall'] = max(mm(marker - g['at'][1]), 0.0)"),
     (JS, "g.tall = Math.max(mm((marker - g.at[1]) / MARKER), 0);", "g.tall = Math.max(mm(marker - g.at[1]), 0);"),
+    (PY, "last = sum(1 for n in nodes if n.get('model_index') == am['model']) == 1", "last = False"),
+    (JS, "return n.model_index === am.model; }).length === 1;", "return false; }).length === 1;"),
+    (PY, "if c not in (g['chain'][0], h)] + [h]", "if c != g['chain'][0]]"),
+    (JS, "    kids.push(h);\n", "    kids.unshift(h);\n"),
+    (PY, "'z': z * DIAG - y * DIAG + 0.0}", "'z': z * DIAG + 0.0}"),
+    (JS, "z: z * DIAG - y * DIAG + 0 };", "z: z * DIAG + 0 };"),
+    (PY, "['rotate']['x'] = math.pi / 4", "['rotate']['x'] = 0.0"),
+    (JS, "rotate.x = Math.PI / 4;", "rotate.x = 0;"),
+    (PY, "g['marker'] > up:", "False:"),
+    (JS, "if (g.marker !== null && g.marker > up) {", "if (false) {"),
+    (PY, "if at is None or not is_vec(at, arm['tip']):", "if False:"),
+    (JS, "if (at === null || !isVec(at, arm.tip)) throw", "if (false) throw"),
+    (PY, "        arm_gun(world, t, arm_model(world, t)['arm'])\n", "        arm_model(world, t)\n"),
+    (JS, "var am = armModel(world, t); armGun(world, t, am.arm);", "armModel(world, t);"),
+    (PY, "if any(set(used(base, k)) & set(used(top, k)) for k in ('vertex_indices', 'normal_indices')):", "if False:"),
+    (JS, "if (used(top, k).some(function (v) { return low.indexOf(v) >= 0; })) ok = false;", ""),
+    (PY, "    hn['child_array_ptr'] = nodes[target].get('child_array_ptr') or 1\n", ""),
+    (JS, "    hn.child_array_ptr = nodes[target].child_array_ptr || 1;\n", ""),
 ]
 
 
@@ -913,17 +1106,19 @@ def stock(folder, rezbd):
 
 TURRET_RUN = r"""
 const fs = require('fs'), path = require('path');
-const [web, dir, spec] = process.argv.slice(1);
+const [web, dir, spec, arm] = process.argv.slice(1);
 const E = require(path.join(web, 'gamez-edit.js')), Z = require(path.join(web, 'gamez-zbd.js'));
 const files = {};
 E.FILES.forEach((f) => { files[f] = fs.readFileSync(path.join(dir, f), 'utf8'); });
 const w = E.worldFromFiles(files), st = E.turretSettings(spec);
-const r = E.makeTurrets(w, spec, st.shape, st.slits, null, null, null, 1, st.at);
+const r = E.makeTurrets(w, spec, st.shape, st.slits, null, null, null, 1, st.at, null, arm === 'arm' && st.arm);
 r.entries = E.turretsText(r.turrets.map((t) => E.turretEntry(t, st.weapon, st.fire_rate, st.fire_limits, null)));
 const out = E.worldToFiles(w);
 Z.load(fs.readFileSync(path.join(web, 'mech3ax-gamez.wasm'))).then((z) => {
   const back = z.unpack(z.pack(out));
-  const same = E.FILES.every((f) => JSON.stringify(JSON.parse(back[f])) === JSON.stringify(JSON.parse(out[f])));
+  // The file holds 32-bit floats: a fraction is compared as one, whole numbers exactly.
+  const flat = (t) => JSON.stringify(JSON.parse(t, (k, v) => (typeof v === 'number' && !Number.isInteger(v) ? Math.fround(v) : v)));
+  const same = E.FILES.every((f) => flat(back[f]) === flat(out[f]));
   process.stdout.write(JSON.stringify({ report: r, files: out, packed_back: same }));
 }).catch((e) => { console.error(e); process.exit(1); });
 """
@@ -947,15 +1142,17 @@ def stock_turrets(game):
                            text=True, timeout=300)
         if r.returncode:
             return [f'c1: unpacking failed: {r.stderr.strip()[:300]}']
-        for spec in ('rbunk', 'lastower'):
+        for spec, arm in (('rbunk', False), ('lastower', False), ('lastower', True)):
             w = m.world_from_files(check_gamez.read_files(Path(tmp)))
             old_nn, head = len(w['nodes']), w['metadata'].get('node_last_free')
             st = m.turret_settings(spec)
-            rep_ = m.make_turrets(w, spec, st['shape'], st['slits'], None, None, None, 1, st['at'])
+            rep_ = m.make_turrets(w, spec, st['shape'], st['slits'], None, None, None, 1, st['at'], None,
+                                  arm and st['arm'])
             rep_['entries'] = m.turrets_text([m.turret_entry(t, st['weapon'], st['fire_rate'], st['fire_limits'])
                                               for t in rep_['turrets']])
             out = m.world_to_files(w)
-            js = subprocess.run(['node', '-e', TURRET_RUN, str(HERE / 'web'), tmp, spec], capture_output=True,
+            js = subprocess.run(['node', '-e', TURRET_RUN, str(HERE / 'web'), tmp, spec, 'arm' if arm else ''],
+                                capture_output=True,
                                 text=True, timeout=300)
             if js.returncode:
                 bad.append(f'c1 {spec}: node failed: {js.stderr.strip()[:300]}')
@@ -970,7 +1167,20 @@ def stock_turrets(game):
             if problems:
                 bad.append(f'c1 {spec}: the gamez check isn\'t quiet: {problems[:2]}')
             n = w['nodes']
+            if arm:
+                stock = m.world_from_files(check_gamez.read_files(Path(tmp)))
+                later = copy.deepcopy(stock)
+                m.make_turrets(later, spec, st['shape'], None, None, None, None, 1, st['at'])
+                m.turn_arms(later, spec)
+                if later != w:
+                    bad.append(f'c1 {spec}: the arm turned afterward isn\'t the same as in one go')
             for t in rep_['turrets']:
+                if arm:
+                    b = next(i for i, x in enumerate(n) if x['name'] == t['building'])
+                    got = judge_arm(f'c1 {spec}', w, b, [54.406, 52.004], stock['models'][898])
+                    print(f'c1 {t["name"]}: the arm at rest {"on the stock tower" if not got else got}')
+                    bad += got
+                    continue
                 gun = next(i for i, x in enumerate(n) if x['name'] == t['name'])
                 bad += judge_marks(f'c1 {spec}', n, gun, STOCK_MARKS[spec])
                 print(f'c1 {t["name"]}: marker {marks(n[gun])[0]:.2f}, centroid {marks(n[gun])[1]:.2f} m above the '

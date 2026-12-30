@@ -24963,6 +24963,268 @@ TEST(mission_c1m2_vehicle_textures_headless) {
   vehicle_run_reset();
 }
 
+// The laser towers' arms cut from their model onto the gun (BT-293, tools/weapon-patch/test_turret_load.py --arm makes
+// the folder; docs/vehicles.md, A tower's arm): raised as in the stock model until the first aim, then turned at the
+// player, where shots hit it; hits on the arm or the plinth destroy the tower, and the arm goes with it.
+namespace {
+struct TowerArm {
+  mech3::tur::Turret* t = nullptr;
+  zcls::Node *tower = nullptr, *healthy = nullptr, *gun = nullptr, *fire = nullptr;
+  float at[3] = {};
+};
+struct Clock30 : platform::Clock {
+  uint32_t now = 0;
+  uint32_t ticks_ms() override { return now += 33; }
+};
+bool showing(const zcls::Node* n) {
+  for (; n; n = n->parent_count() ? n->parents[0] : nullptr)
+    if ((n->flags() & 4) == 0) return false;
+  return true;
+}
+std::vector<TowerArm> tower_arms(mech3::GameEngine& engine) {
+  auto node = [&](mech3::tur::Handle h) { return static_cast<zcls::Node*>(engine.object_of(h)); };
+  std::vector<TowerArm> out;
+  for (const char* name : {"lastower01", "lastower02"}) {
+    TowerArm a;
+    a.tower = zcls::list_find_by_name(6, name);
+    a.healthy = first_named(a.tower, "healthy");
+    for (mech3::tur::Turret* t : mech3::tur::turret_list())
+      if (node(t->node) && std::string(node(t->node)->name()) == std::string(name) + "_t1") a.t = t;
+    if (!a.tower || !a.healthy || !a.t) continue;
+    a.gun = node(a.t->gun);
+    a.fire = child_named(a.gun, "firepoint");
+    zcls::node_world_position(a.tower, a.at);
+    out.push_back(a);
+  }
+  return out;
+}
+// The player 120 m from the tower: a turret runs only with the player in its zone (0x4a7a70).
+void stand_by(const TowerArm& a, float deg) {
+  const float r = deg * 0.0174533f, x = a.at[0] - std::sin(r) * 120.0f, z = a.at[2] - std::cos(r) * 120.0f;
+  const float pos[3] = {x, ground_under(x, a.at[1] + 100.0f, z), z};
+  mech3::move_mech(mech3::mech_mission_player(), pos, std::atan2(x - a.at[0], z - a.at[2]));
+}
+}  // namespace
+
+TEST(mission_c1m4_tower_arm_headless) {
+  const char* mod = std::getenv("MW3_TOWER_ARM_MOD");
+  if (!have_game() || !mod || !*mod) {
+    std::printf("  MW3_TOWER_ARM_MOD not set: skipped (tools/weapon-patch/test_turret_load.py --arm sets it)\n");
+    return;
+  }
+  SavedMounts keep;
+  FakeWindow window;
+  FakeAlert alert;
+  Clock30 clock;
+  FakeScreen screen;
+  platform::SilentSoundOutput sound;
+  mech3::MountFiles files;
+  mech3::Platform p;
+  p.window = &window, p.alert = &alert, p.clock = &clock, p.movie_clock = &fast_movie_clock(), p.screen = &screen, p.sound = &sound, p.files = &files;
+  auto start = [&] {
+    zutl::mounts() = zutl::Mounts{};
+    zutl::mount(MW3_GAME_DIR);
+    zutl::mount_front(std::string(mod) + "/");
+    zutl::set_write_dir(temp_dir("mission_tower_arm_write"));
+    vehicle_run_reset();
+  };
+  int found = 0, parts_ok = 0, rest_ok = 0, marks_ok = 0, shots = 0, shots_on = 0, hit_new = 0, hit_old = -1;
+  float first = 999.0f, second = 999.0f, down = 1.0f, up[2] = {};
+  int arm_hits = 0, plinth_hits = 0, gone[2] = {}, others = -1, others_before = -1;
+  start();
+  {
+    VehicleRun run(p, 4);
+    int frames = 0;
+    std::vector<TowerArm> arms;
+    auto node = [&](mech3::tur::Handle h) { return static_cast<zcls::Node*>(run.engine.object_of(h)); };
+    auto heading_off = [&](const TowerArm& a) {  // the barrel's heading from the player's, in degrees
+      float tip[3], axis[3], me[3];
+      zcls::node_world_position(a.fire, tip), zcls::node_world_position(a.gun, axis);
+      zcls::node_world_position(static_cast<zcls::Node*>(run.engine.object_of(mech3::tur::turret_hooks().player_vehicle()) ? mech3::mech_node(mech3::mech_mission_player()) : nullptr), me);
+      const float d = (std::atan2(tip[0] - axis[0], tip[2] - axis[2]) - std::atan2(me[0] - axis[0], me[2] - axis[2])) * 57.29578f;
+      return std::fabs(std::remainder(d, 360.0f));
+    };
+    // A line straight down through `at`: it meets the box round the arm (BBOX, 0x4eb750).
+    auto hits_arm = [&](const TowerArm& a, const float at[3]) {
+      const float from[3] = {at[0], at[1] + 20.0f, at[2]}, to[3] = {at[0], at[1] - 2.0f, at[2]};
+      static zcls::LineHits hits;
+      zcls::Node* world = static_cast<zcls::Node*>(run.engine.object_of(mech3::tur::turret_hooks().world_node()));
+      return zcls::segment_nearest(world, from, to, &hits) == 0 && hits.hit[hits.count].node == node(a.t->healthy);
+    };
+    run.engine.on_present = [&](int) {
+      if (run.app.current() != &mech3::states().core) return;
+      ++frames;
+      if (frames == 3) {
+        arms = tower_arms(run.engine);
+        for (const TowerArm& a : arms) {
+          ++found;
+          zcls::Node* n = node(a.t->node);
+          parts_ok += a.gun && a.fire && a.gun->model && n->parent_count() == 1 && n->parents[0] == a.healthy &&
+                      child_named(a.tower, "healthy") == a.healthy && node(a.t->off_node) == a.healthy &&
+                      first_named(a.tower, "target") == child_named(a.tower, "target") &&
+                      first_named(a.tower, "centroid") == child_named(a.tower, "centroid");
+          float tip[3], c[3], t[3];
+          zcls::node_world_position(a.fire, tip);
+          const float x = tip[0] - a.at[0], z = tip[2] - a.at[2];
+          // 0.3 past the stock model's tip: 56 m up, 8.3 m out from the middle.
+          rest_ok += std::fabs(tip[1] - a.at[1] - 56.212f) < 0.01f && std::fabs(std::sqrt(x * x + z * z) - 8.512f) < 0.01f;
+          zcls::node_world_position(node(a.t->centroid_node), c), zcls::node_world_position(node(a.t->target_node), t);
+          up[0] = t[1] - a.at[1], up[1] = c[1] - a.at[1];
+          marks_ok += std::fabs(up[0] - 54.406f) < 0.01f && std::fabs(up[1] - 52.004f) < 0.01f;
+        }
+      }
+      if (arms.size() != 2) return;
+      const TowerArm &a = arms[0], &b = arms[1];
+      if (frames < 150) stand_by(a, 120.0f);
+      else if (frames < 450) stand_by(a, 200.0f);
+      if (frames > 5 && frames < 450 && a.t->beam_on) {
+        ++shots;
+        const auto* beam = static_cast<const zwep::Beam*>(run.engine.object_of(a.t->beam));
+        float to[3], e = 0;
+        mech3::tur::turret_hooks().read_vec(a.t->target_at, to);
+        for (int i = 0; i < 3; ++i) {
+          const float d = (&beam->origin->x)[i] + (&beam->dir->x)[i] * beam->length - to[i];
+          e += d * d;
+        }
+        shots_on += e < 64.0f;
+      }
+      if (frames == 149) first = heading_off(a);
+      if (frames == 449) {
+        second = heading_off(a);
+        float tip[3], axis[3], barrel[3];
+        zcls::node_world_position(a.fire, tip), zcls::node_world_position(a.gun, axis);
+        down = tip[1] - axis[1];
+        for (int i = 0; i < 3; ++i) barrel[i] = axis[i] + (tip[i] - axis[i]) * 0.8f;
+        const float stock[3] = {a.at[0], a.at[1] + 54.0f, a.at[2] - 7.5f};  // on the raised barrel
+        hit_new = hits_arm(a, barrel), hit_old = hits_arm(a, stock);
+      }
+      if (frames == 450) {
+        others_before = 0;
+        for (mech3::tur::Turret* t : mech3::tur::turret_list()) others_before += t != a.t && t != b.t && t->active;
+      }
+      if (frames >= 450 && frames < 500 && showing(a.healthy)) arm_hits += mech3::chain_hit_node(node(a.t->healthy), mech3::chain_weapon());
+      if (frames >= 450 && frames < 500 && showing(b.healthy)) plinth_hits += mech3::chain_hit_node(b.healthy, mech3::chain_weapon());
+      if (frames == 510) {
+        for (int i = 0; i < 2; ++i)
+          gone[i] = !arms[i].t->active && !showing(arms[i].gun) && !showing(arms[i].healthy) && showing(child_named(arms[i].tower, "destroy"));
+        others = 0;
+        for (mech3::tur::Turret* t : mech3::tur::turret_list()) others += t != a.t && t != b.t && t->active;
+      }
+    };
+    CountingPump pump;
+    pump.limit = 4000;
+    pump.stop = [&] { return frames >= 512; };
+    run.app.run(pump);
+  }
+  std::printf("  %d towers: %d with their parts, %d raised as in the stock model, %d markers at %.3f and centroids at %.3f m up\n", found, parts_ok, rest_ok, marks_ok, up[0], up[1]);
+  std::printf("  the player to one side: the arm %.0f degrees off it, then 80 degrees on: %.0f off, its tip %.1f m from the axis's height; %d beam frames, %d on the player; a line meets its box where it is %d, where it was %d\n",
+              first, second, down, shots, shots_on, hit_new, hit_old);
+  std::printf("  lastower01 gone after %d hits on the arm: %d; lastower02 after %d on the plinth: %d; other turrets %d, then %d\n", arm_hits, gone[0], plinth_hits, gone[1], others_before, others);
+  EXPECT(found == 2 && parts_ok == 2 && rest_ok == 2 && marks_ok == 2);
+  EXPECT(first < 15.0f && second < 27.0f && down < 0.0f);
+  EXPECT(shots > 0 && shots_on == shots);
+  EXPECT(hit_new == 1 && hit_old == 0);
+  EXPECT(arm_hits > 0 && plinth_hits > 0 && gone[0] == 1 && gone[1] == 1);
+  EXPECT(others == others_before);
+
+  // DEACTIVATE (lastower01 healthy) without the tower destroyed: a script hides the part.
+  int quiet = -1, hidden = -1, other_on = -1;
+  start();
+  {
+    VehicleRun run(p, 4);
+    int frames = 0;
+    std::vector<TowerArm> arms;
+    run.engine.on_present = [&](int) {
+      if (run.app.current() != &mech3::states().core) return;
+      if (++frames == 3) arms = tower_arms(run.engine);
+      if (arms.size() != 2) return;
+      stand_by(arms[0], 120.0f);
+      if (frames == 10) zcls::node_set_active(arms[0].healthy, 0);
+      if (frames == 50) quiet = !arms[0].t->active, hidden = !showing(arms[0].gun), other_on = arms[1].t->active && showing(arms[1].gun);
+    };
+    CountingPump pump;
+    pump.limit = 3000;
+    pump.stop = [&] { return frames >= 51; };  // the turrets take turns: a round is about 16 frames
+    run.app.run(pump);
+  }
+  std::printf("  lastower01's healthy part hidden: its gun quiet %d, its arm hidden %d; lastower02's gun and arm still there %d\n", quiet, hidden, other_on);
+  EXPECT(quiet == 1 && hidden == 1 && other_on == 1);
+  vehicle_run_reset();
+}
+
+// A saved game from before the arm turned (BT-293): c1m1 saved on the towers' files without it, lastower01 destroyed,
+// given to c1m4 on those files and on the changed ones: the same towers stand, their guns and arms with them.
+TEST(tower_arm_takes_an_older_save_headless) {
+  const char *mod = std::getenv("MW3_TOWER_ARM_MOD"), *old = std::getenv("MW3_TOWER_STILL_MOD");
+  if (!have_game() || !mod || !*mod || !old || !*old) {
+    std::printf("  MW3_TOWER_ARM_MOD not set: skipped (tools/weapon-patch/test_turret_load.py --arm sets it)\n");
+    return;
+  }
+  SavedMounts keep;
+  FakeWindow window;
+  FakeAlert alert;
+  Clock30 clock;
+  FakeScreen screen;
+  platform::SilentSoundOutput sound;
+  mech3::MountFiles files;
+  mech3::Platform p;
+  p.window = &window, p.alert = &alert, p.clock = &clock, p.movie_clock = &fast_movie_clock(), p.screen = &screen, p.sound = &sound, p.files = &files;
+  const std::string dir = temp_dir("tower_arm_old_save"), save = dir + "/old.sav";
+  struct State {
+    std::vector<uint8_t> shown;
+    std::vector<std::string> names;
+    bool ok = false;
+    int stands[2] = {-1, -1}, gun[2] = {-1, -1}, arm[2] = {-1, -1};
+  };
+  auto play = [&](const char* m, int32_t number, bool write, bool read) {
+    State st;
+    zutl::mounts() = zutl::Mounts{};
+    zutl::mount(MW3_GAME_DIR);
+    zutl::mount_front(std::string(m) + "/");
+    zutl::set_write_dir(dir);
+    vehicle_run_reset();
+    {
+      VehicleRun run(p, number);
+      int frames = 0;
+      run.engine.on_present = [&](int) {
+        if (run.app.current() != &mech3::states().core) return;
+        ++frames;
+        if (write && frames == 30)
+          if (zeff::AnimDef* d = zeff::anim_find("destro_lastow01")) zeff::anim_start(d, nullptr, 0, 0, 0);
+        if (write && frames == 200) st.ok = zsave::save(save.c_str(), 2);
+        if (frames == 3) {
+          if (read) st.ok = zsave::load(save.c_str(), 2);
+          for (int32_t i = 0; i < 9560; ++i) st.shown.push_back((zcls::node_at(i)->flags() & 4) != 0), st.names.push_back(zcls::node_at(i)->name());
+        }
+        if (!write && frames > 3) {
+          const std::vector<TowerArm> a = tower_arms(run.engine);
+          if (!a.empty()) stand_by(a[0], 120.0f);
+        }
+        if (!write && frames == 50) {
+          const std::vector<TowerArm> a = tower_arms(run.engine);
+          for (size_t i = 0; i < a.size() && i < 2; ++i) st.stands[i] = showing(a[i].healthy), st.gun[i] = a[i].t->active, st.arm[i] = showing(a[i].gun);
+        }
+      };
+      CountingPump pump;
+      pump.limit = 3000;
+      pump.stop = [&] { return frames >= (write ? 201 : 51); };
+      run.app.run(pump);
+    }
+    return st;
+  };
+  const bool saved = play(old, 1, true, false).ok;
+  const State still = play(old, 4, false, true), with = play(mod, 4, false, true), clean = play(mod, 4, false, false);
+  int off = 0;
+  for (size_t i = 0; i < still.shown.size() && i < with.shown.size(); ++i) off += still.names[i] == with.names[i] && still.shown[i] != with.shown[i];
+  std::printf("  the save on the files without the arm: towers %d %d; with it: towers %d %d, guns %d %d, arms %d %d; no save: %d %d; %d of the game's nodes differ\n",
+              still.stands[0], still.stands[1], with.stands[0], with.stands[1], with.gun[0], with.gun[1], with.arm[0], with.arm[1], clean.stands[0], clean.stands[1], off);
+  EXPECT(saved && still.ok && with.ok && off == 0);
+  EXPECT(still.stands[0] == 0 && still.stands[1] == 1);
+  for (int i = 0; i < 2; ++i) EXPECT(with.stands[i] == still.stands[i] && with.gun[i] == with.stands[i] && with.arm[i] == with.stands[i]);
+  EXPECT(clean.stands[0] == 1 && clean.arm[0] == 1);
+  vehicle_run_reset();
+}
+
 // A saved game from before the new vehicle (BT-290): the animations of c1m1 saved on the game's own files, then given to
 // c1m2 on the game's files and on the changed ones. The save names animations by place and name and nodes by place
 // (docs/save.md): the game's own must come back the same, the new ones untouched.

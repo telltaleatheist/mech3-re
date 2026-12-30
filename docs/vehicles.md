@@ -1733,8 +1733,8 @@ touched.
     0x4ecc00 rebuilds the node box from the model box (flag 0x200, +0x8c) and the children's (0x400, +0xa4), and with
     neither clears 0x100 (0x4ecf5c). So `T_tk` has `bbox_node` and `bbox_model` with `model_bbox` the same box, and no
     model. The other readers of 0x200 either want a model first (0x50ea6f, 0x50ef8d) or only read the box (0x506138).
-  - `bbox_model` is cleared by `node_set_model` (0x4eb370), which the destructible buildings' reset runs on every
-    node of a building (0x500760 -> 0x4ff730). The markers were placed at the setup and stay.
+  - `bbox_model` is cleared by `node_set_model` (0x4eb370), which the craters' reset runs on every node it
+    touched (0x500760 -> 0x4ff730; docs/craters.md). The markers were placed at the setup and stay.
   - **The building's own box.** With a box, `T_tk`'s update marks T (0x4ecc00's parents), and T's box is rebuilt from
     its children's, the gun's included (0x4ecf70), and T refiled in its world cell. The bunkers' guns lie inside their
     box. The tower's lift stands 0.77 m above its 56 m. A raised marker may grow T's box upward.
@@ -1750,6 +1750,34 @@ touched.
     marker at the roof's height left it seen from 7 of 24, 1 m above it from 15.
 - **YAW.** In the node's frame, the direction for yaw psi is (-sin psi, 0, -cos psi): 0 is -z, -90 is +x. The limits'
   edges (0x4a4b30) are sines and cosines, so a range across 180 (150 to 210) works.
+
+**A tower's arm (BT-293, 2026-12-30).** `turn_arm` (`turnArm` on the page) cuts model 898 in two and hangs the arm on
+the gun. Polygons 0 to 15 are the plinth and stand, 16 to 55 the arm; the two sets share no vertex and no normal, so
+nothing is open where they part. The edit checks the counts, that split and the arm's box before it touches a tower.
+
+- **The parts.** `T_tk` moves from T to under T's `healthy`, which becomes T's last child (the preorder searches above
+  still find T's own `healthy`, `target` and `centroid` first). `T_tk` sits at the arm's axis, (0, 44, 2.4). The arm is
+  the model of the `gun` node, lowered 45 degrees to level, and `gun` starts rotated +pi/4 about x, which is the stock
+  pose; the firepoint is 0.3 m past the tip along the barrel. No node is new. Hiding T's `healthy`, as its destroy
+  animation does, hides the arm and trips DEACTIVATE. The model table gets one or two new models: a node that is the
+  last on model 898 keeps the number, as mech3ax can't read back a model that no node uses.
+- **The box and markers.** The child boxes above the gun start as the raised arm's (16.009 m high, 13.527 wide): the
+  centroid is 52.004 m up, the marker 54.406, the AiTarget's height 18.41. A marker raised above that is kept by a
+  model box on `T_tk`.
+- **Hits.** The setup turns on the box test of the turret's own `healthy` (`BBOX`, 0x4eb750), as for the game's
+  turrets, so a shot meets the box round the arm, which turns with it. T's damage handler covers the nodes below it.
+- **Sight and reach**, against the gun on a still arm, in c1m4 with a mech put round both towers: of 1,056 places (12 to
+  300 m), the turning tower sees it at 172 more and at 4 fewer. At 16 to 25 m it sees 80 of 96 where the still one sees
+  2.
+- **Pace.** The game aims one turret a frame, 16 in c1m4, each turn about a tenth of what is left: some 90 degrees in 7
+  seconds, in steps.
+- **Light.** Turning a node drops its baked light (+0xc0) and lights it live until 160 frames after (+0xc4); then it is
+  baked again. Not visible: the turned arm drawn live and baked at the same frame is the same picture. At rest the tower
+  differs from the stock one in at most 69 of 1.9 million pixels, on edges.
+
+Checked by `mission_c1m4_tower_arm_headless` and `tower_arm_takes_an_older_save_headless`
+(`test_turret_load.py --arm`), and `test_gamez_edit.py`, which turns the cut arm back and compares it with the stock
+model.
 
 The bunker's slits are painted, not cut: model 115 is a hexagon with walls 10.75 m from the middle; the three faces
 textured `bunkr02.tif` (facing yaw 180, -60 and 60) have a dark band at about 3.4 m, the other three (`bunkr01.tif`)

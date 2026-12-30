@@ -42,7 +42,16 @@
                         {"yaw": 60, "arc": 30, "height": 3.4, "out": 11.35}]},
     "lastower": {"world": "c1", "what": "c1m4's naval laser towers: one laser at the tip of the arm, turning all the way round",
                  "shape": "circle", "at": [0.0, 56.0, -8.3], "weapon": "ERLaser_Large", "fire_rate": 0.125,
-                 "fire_limits": [0.125, 3.0]}
+                 "fire_limits": [0.125, 3.0], "arm": true}
+  }/*END*/;
+
+  // The arms the page can make turn (BT-293), by the start of the building's name: the model's counts, "base" its first
+  // polygons that stay (the plinth and the stand; the rest, the head and barrel, share no vertex or normal with them),
+  // "box" what the rest reaches, "pivot" the place on the stand they turn about, "tip" the barrel's end, where the
+  // turret step puts the gun. The barrel is raised 45 degrees. docs/vehicles.md, A tower's arm; edit_gamez.py reads this.
+  var ARMS = /*ARMS*/{
+    "lastower": {"polygons": 56, "vertices": 60, "normals": 67, "base": 16, "pivot": [0.0, 44.0, 2.4],
+                 "tip": [0.0, 56.0, -8.3], "box": [[-6.763635, 39.99394, -8.510903], [6.763635, 56.002514, 8.961225]]}
   }/*END*/;
 
   // The textures of the game's vehicles, alike in all six worlds: which each uses, what one is named after when not the
@@ -1014,19 +1023,250 @@
       });
       if (clash.length) {
         throw new EditError(whereIs(world, clash[0]) + ' already has a name starting "' + g.name + '": ' + tn + ' already has ' +
-          'guns from this page. Start again from the stock gamez.zbd (or the one before you added them).');
+          'guns from this page. Start again from the stock gamez.zbd (or the one before you added them).' +
+          (armFor(world, target) ? ' To make its arm turn, pick "Make a laser tower\'s arm turn" instead.' : ''));
       }
     });
     return plan;
   }
 
-  function makeTurrets(world, spec, shape, slits, height, fireHeight, reach, firepoints, at, marker) {
+  // ---- a tower's arm turning with its gun (edit_gamez.py's turn_arms) ----
+
+  function armFor(world, target) {
+    var name = world.nodes[target].name, keys = Object.keys(ARMS);
+    for (var k = 0; k < keys.length; k++) if (new RegExp('^' + keys[k] + '[0-9]+$').test(name)) return ARMS[keys[k]];
+    return null;
+  }
+
+  function near(a, b) { return Math.abs(a - b) < 0.001; }
+  function isVec(v, want) { return near(v[0], want[0]) && near(v[1], want[1]) && near(v[2], want[2]); }
+
+  // A node's place, or null when it is also turned, scaled or has a matrix of its own.
+  function placeOf(n) {
+    var d = n.data !== null && typeof n.data === 'object' ? n.data.Object3d : null;
+    if (!d || typeof d !== 'object') return null;
+    if (d.transform === 'Initial') return [0, 0, 0];
+    var t = d.transform && d.transform.RotateTranslateScale;
+    if (!t || t.original || !isVec([t.rotate.x, t.rotate.y, t.rotate.z], [0, 0, 0]) ||
+        !isVec([t.scale.x, t.scale.y, t.scale.z], [1, 1, 1])) return null;
+    return [t.translate.x, t.translate.y, t.translate.z];
+  }
+
+  function used(polys, key) {
+    var on = {};
+    polys.forEach(function (q) { (q[key] || []).forEach(function (v) { on[v] = 1; }); });
+    return Object.keys(on).map(Number).sort(function (a, b) { return a - b; });
+  }
+
+  function boxOf(vs) {
+    var b = { a: {}, b: {} };
+    ['x', 'y', 'z'].forEach(function (k) {
+      b.a[k] = vs.reduce(function (m, v) { return v[k] < m ? v[k] : m; }, vs[0][k]);
+      b.b[k] = vs.reduce(function (m, v) { return v[k] > m ? v[k] : m; }, vs[0][k]);
+    });
+    return b;
+  }
+
+  // The tower's healthy node and its model, with every refusal that isn't about a gun.
+  function armModel(world, target) {
+    var nodes = world.nodes, t = nodes[target], tn = t.name, arm = armFor(world, target);
+    if (!arm) {
+      throw new EditError('The page can only turn the arm of the naval laser towers (lastower01 and lastower02 in c1), and ' +
+        tn + ' isn\'t one. Its gun works all the same: it aims without anything moving.');
+    }
+    var h = t.child_indices.filter(function (c) { return c >= 0 && c < nodes.length && nodes[c].name === 'healthy'; })[0];
+    if (h === undefined) throw new EditError(tn + ' has no part named "healthy" right under it, so the page can\'t find its arm.');
+    if (nodes[h].child_indices.length) {
+      if (nodes[h].child_indices.some(function (c) { return c >= 0 && c < nodes.length && nodes[c].name === tn + '_t1'; })) {
+        throw new EditError(tn + '\'s arm already turns with its gun.');
+      }
+      throw new EditError(tn + '\'s healthy part has other parts under it, unlike the game\'s, so the page leaves it alone.');
+    }
+    var place = placeOf(nodes[h]), m = world.models[nodes[h].model_index], ok = !!m && place !== null && isVec(place, [0, 0, 0]);
+    ok = ok && m.polygons.length === arm.polygons && m.vertices.length === arm.vertices && m.normals.length === arm.normals &&
+      !m.morphs.length && !m.lights.length;
+    if (ok) {
+      var top = m.polygons.slice(arm.base), base = m.polygons.slice(0, arm.base);
+      ['vertex_indices', 'normal_indices'].forEach(function (k) {
+        var low = used(base, k);
+        if (used(top, k).some(function (v) { return low.indexOf(v) >= 0; })) ok = false;
+      });
+      var b = boxOf(used(top, 'vertex_indices').map(function (v) { return m.vertices[v]; }));
+      ok = ok && isVec([b.a.x, b.a.y, b.a.z], arm.box[0]) && isVec([b.b.x, b.b.y, b.b.z], arm.box[1]);
+    }
+    if (!ok) {
+      throw new EditError(tn + '\'s model isn\'t the game\'s own shape, so the page can\'t tell which part of it is the arm.');
+    }
+    return { arm: arm, healthy: h, model: nodes[h].model_index };
+  }
+
+  // The gun the turret step put on the tower, checked to be where it put it: its nodes, and the height of a marker
+  // the modder chose (null: the page's own, or an older version's).
+  function armGun(world, target, arm) {
+    var nodes = world.nodes, t = nodes[target], tn = t.name;
+    var guns = t.child_indices.filter(function (c) { return c >= 0 && c < nodes.length && nodes[c].name.indexOf(tn + '_t') === 0; });
+    if (!guns.length) {
+      throw new EditError(tn + ' has no gun from this page yet. Use "Make a building shoot (a turret)": it can turn the arm in the same go.');
+    }
+    if (guns.length > 1) throw new EditError(tn + ' has ' + guns.length + ' guns, and the arm can only follow one.');
+    var moved = ' It was moved or changed after the page made it, and turning the arm would put it back at the arm\'s tip, so ' +
+      'nothing was done. To turn the arm, make the turret again from the gamez.zbd you had before it.';
+    var chain = [guns[0]], names = ['healthy', 'turret', 'gun'];
+    names.forEach(function (nm) {
+      var kids = nodes[chain[chain.length - 1]].child_indices;
+      if (kids.length !== 1 || !nodes[kids[0]] || nodes[kids[0]].name !== nm) {
+        throw new EditError(tn + '\'s gun isn\'t built the way the page builds it (' + nm + ' isn\'t where it should be).' + moved);
+      }
+      chain.push(kids[0]);
+    });
+    var fire = nodes[chain[3]].child_indices.slice(), two = fire.length === 2;
+    if ((fire.length !== 1 && !two) || fire.some(function (c, k) {
+      return !nodes[c] || nodes[c].name !== (two ? 'firepoint' + (k + 1) : 'firepoint') || nodes[c].child_indices.length;
+    })) throw new EditError(tn + '\'s gun isn\'t built the way the page builds it (its firepoint isn\'t where it should be).' + moved);
+    var at = placeOf(nodes[guns[0]]);
+    if (at === null || !isVec(at, arm.tip)) throw new EditError(tn + '\'s gun isn\'t at the tip of the arm, where the page puts it.' + moved);
+    if (chain.slice(1).some(function (c) { var q = placeOf(nodes[c]); return q === null || !isVec(q, [0, 0, 0]) || nodes[c].model_index !== -1; })) {
+      throw new EditError(tn + '\'s gun has parts that were moved or given a model.' + moved);
+    }
+    if (nodes[guns[0]].model_index !== -1 || fire.some(function (c, k) {
+      var q = placeOf(nodes[c]);
+      return q === null || !isVec(q, [two ? k - 0.5 : 0, 0, -MUZZLE]) || nodes[c].model_index !== -1;
+    })) throw new EditError(tn + '\'s firepoint isn\'t where the page puts it.' + moved);
+    var g = nodes[guns[0]], marker = null;
+    if (g.flags.bbox_model) {
+      var tall = g.model_bbox.b.y - g.model_bbox.a.y;
+      if (!near(tall, mm(AT_LIFT / MARKER))) marker = mm(at[1] + MARKER * tall);
+    }
+    return { chain: chain, fire: fire, marker: marker };
+  }
+
+  function partOf(m, polys, turn) {  // some of a model's polygons as a model of their own; `turn` moves its points
+    var c = clone(m), vs = used(polys, 'vertex_indices'), ns = used(polys, 'normal_indices');
+    c.polygons = clone(polys);
+    c.polygons.forEach(function (q) {
+      q.vertex_indices = q.vertex_indices.map(function (v) { return vs.indexOf(v); });
+      if (q.normal_indices) q.normal_indices = q.normal_indices.map(function (v) { return ns.indexOf(v); });
+    });
+    c.vertices = vs.map(function (v) { return turn ? turn(m.vertices[v], true) : clone(m.vertices[v]); });
+    c.normals = ns.map(function (v) { return turn ? turn(m.normals[v], false) : clone(m.normals[v]); });
+    var b = boxOf(c.vertices), half = {};
+    ['x', 'y', 'z'].forEach(function (k) { c.bbox_mid[k] = (b.a[k] + b.b[k]) / 2; half[k] = b.b[k] - c.bbox_mid[k]; });
+    c.bbox_diag = Math.sqrt(half.x * half.x + half.y * half.y + half.z * half.z);
+    c.parent_count = 1;
+    return { model: c, box: b };
+  }
+
+  function putBox(n, box, own) {
+    var zero = { a: { x: 0, y: 0, z: 0 }, b: { x: 0, y: 0, z: 0 } };
+    n.flags.bbox_node = true; n.flags.bbox_model = own; n.flags.bbox_child = !own;
+    n.node_bbox = clone(box); n.model_bbox = clone(own ? box : zero); n.child_bbox = clone(own ? zero : box);
+  }
+
+  function armBox(arm) {  // the raised arm's box about its pivot
+    var p = arm.pivot, b = arm.box;
+    return { a: { x: b[0][0] - p[0], y: b[0][1] - p[1], z: b[0][2] - p[2] }, b: { x: b[1][0] - p[0], y: b[1][1] - p[1], z: b[1][2] - p[2] } };
+  }
+
+  function armMarker(arm) { var b = armBox(arm); return mm(arm.pivot[1] + MARKER * (b.b.y - b.a.y)); }
+
+  function turnArm(world, target) {
+    var nodes = world.nodes, models = world.models, tn = nodes[target].name;
+    var am = armModel(world, target), arm = am.arm, h = am.healthy, g = armGun(world, target, arm), p = arm.pivot;
+    var src = models[am.model], changes = [], made = [], zone = nodes[target].zone_id;
+    function turn(v, place) {  // from the tower's frame to the lowered gun's: 45 degrees down about x
+      var x = place ? v.x - p[0] : v.x, y = place ? v.y - p[1] : v.y, z = place ? v.z - p[2] : v.z;
+      return { x: x + 0, y: y * DIAG + z * DIAG + 0, z: z * DIAG - y * DIAG + 0 };
+    }
+    var base = partOf(src, src.polygons.slice(0, arm.base), null), top = partOf(src, src.polygons.slice(arm.base), turn);
+    // The last node on the stock model keeps its number: a model no node uses can't be read back from the .zbd.
+    var last = nodes.filter(function (n) { return n.model_index === am.model; }).length === 1;
+    var bi = last ? am.model : models.length, ti = models.length + (last ? 0 : 1), gun = nodes[g.chain[3]], turret = nodes[g.chain[0]], raised = armBox(arm);
+    if (last) models[bi] = base.model;
+    else {
+      models.push(base.model);
+      src.parent_count = Math.max(1, src.parent_count - 1);
+      made.push({ kind: 'model', index: bi, from: am.model });
+    }
+    models.push(top.model);
+    made.push({ kind: 'model', index: ti, from: am.model });
+    var hn = nodes[h];
+    hn.model_index = bi; gun.model_index = ti;
+    function place(n, at, tilt) {
+      n.data.Object3d.transform = turretNode(world, '', target, zone, at).data.Object3d.transform;
+      n.data.Object3d.signs = tilt ? 12 : 4108;
+      if (tilt) n.data.Object3d.transform.RotateTranslateScale.rotate.x = Math.PI / 4;
+    }
+    place(turret, [p[0], p[1], p[2]], false);
+    place(gun, [0, 0, 0], true);
+    var tip = turn({ x: arm.tip[0], y: arm.tip[1], z: arm.tip[2] }, true);
+    g.fire.forEach(function (c, k) {
+      place(nodes[c], [mm(tip.x + (g.fire.length === 2 ? k - 0.5 : 0)), mm(tip.y), mm(tip.z - MUZZLE)], false);
+    });
+    putBox(gun, top.box, true);
+    [2, 1, 0].forEach(function (k) { putBox(nodes[g.chain[k]], raised, false); });
+    var tall = raised.b.y - raised.a.y, up = armMarker(arm);
+    if (g.marker !== null && g.marker > up) {  // the modder's own marker: a box of the turret's own, up to it
+      up = g.marker; tall = mm((up - p[1]) / MARKER);
+      turret.flags.bbox_model = true;
+      turret.model_bbox = { a: { x: raised.a.x, y: raised.a.y, z: 0 }, b: { x: raised.b.x, y: raised.a.y + tall, z: 0 } };
+      turret.node_bbox.b.y = raised.a.y + tall;
+    }
+    var kids = nodes[target].child_indices.filter(function (c) { return c !== g.chain[0] && c !== h; });
+    kids.push(h);
+    nodes[target].child_indices = kids;
+    hn.child_indices = [g.chain[0]];
+    hn.child_array_ptr = nodes[target].child_array_ptr || 1;
+    turret.parent_indices = [h];
+    hn.flags.bbox_child = true;
+    hn.model_bbox = clone(base.box);
+    hn.child_bbox = { a: { x: arm.box[0][0], y: arm.box[0][1], z: arm.box[0][2] }, b: { x: arm.box[1][0], y: arm.box[1][1], z: arm.box[1][2] } };
+    changes.push(ch('models.json', 'Cut ' + tn + '\'s model in two (models ' + bi + ' and ' + ti + ')',
+      (last ? 'Model ' + bi + ' was the whole tower, and no other node uses it now. It keeps its' :
+        'Model ' + am.model + ' is the whole tower. Model ' + bi + ' is a copy of its') +
+      ' first ' + arm.base + ' polygons, the tower without its arm; model ' + ti + ' is a copy of the other ' + (arm.polygons - arm.base) + ', the arm, lowered from 45 degrees up to level, as a gun\'s model is.',
+      bi, undefined, undefined, undefined, undefined));
+    if (!last) changes.push(ch('nodes.json', 'Gave ' + tn + '\'s healthy part the tower without its arm',
+      'The arm is on the gun now.', h, 'model_index', am.model, bi, '"model_index": ' + bi));
+    changes.push(ch('nodes.json', 'Gave the gun of ' + tn + '_t1 the arm',
+      'The game turns and tilts this part as the gun aims, so the arm turns with it. Until the gun first aims it stands as it always did.',
+      g.chain[3], 'model_index', -1, ti, '"model_index": ' + ti));
+    changes.push(ch('nodes.json', 'Moved the gun ' + tn + '_t1 under ' + tn + '\'s healthy part, to the top of the stand',
+      'The arm turns about this place, ' + num(p[1]) + ' m up. Under the healthy part, a hit on the arm still damages the tower, and the arm ' +
+      'goes when the tower is destroyed. The shots still leave from the arm\'s tip. The target marker (where missiles home) is now ' + num(up) + ' m up.',
+      g.chain[0], 'parent_indices', undefined, undefined, '"name": "' + tn + '_t1"'));
+    changes.push(ch('nodes.json', 'Listed ' + tn + '\'s healthy part last', 'So the game still finds ' + tn +
+      '\'s own target and centroid parts before the gun\'s.', target, 'child_indices', undefined, undefined, '"name": "' + tn + '"'));
+    return { changes: changes, made: made };
+  }
+
+  // The towers `spec` names, each with the gun the turret step gave it, get an arm that turns with the gun.
+  function turnArms(world, spec) {
+    var targets = turretTargets(world, spec), changes = [], made = [];
+    targets.forEach(function (t) {  // every refusal before any change
+      if (clsOf(world.nodes[t]) !== 'Object3d') throw new EditError(whereIs(world, t) + ' isn\'t a tower\'s own node (like lastower01).');
+      var am = armModel(world, t); armGun(world, t, am.arm);
+    });
+    targets.forEach(function (t) { var r = turnArm(world, t); changes = changes.concat(r.changes); made = made.concat(r.made); });
+    var c = sizeFix(world, 'model_array_size', world.models.length, 1);
+    if (c) changes.push(c);
+    return { changes: changes, made: made, notes: ['The gun\'s name and parts are the same, so aiTurrets.zrd (your reader.zbd) stays as it is, with the weapon and numbers you gave it.'] };
+  }
+
+  function makeTurrets(world, spec, shape, slits, height, fireHeight, reach, firepoints, at, marker, arm) {
     if (firepoints === undefined || firepoints === null) firepoints = 1;
     if (firepoints !== 1 && firepoints !== 2) {
       throw new EditError('A turret has one or two firepoints, and ' + firepoints + ' were asked for.');
     }
     var targets = turretTargets(world, spec);
     var plans = targets.map(function (t) { return [t, turretPlan(world, t, shape, slits, height, fireHeight, reach, at, marker)]; });
+    if (arm) {
+      targets.forEach(function (t) {
+        var a = armModel(world, t).arm;
+        if (shape !== 'circle' || !at || !isVec(at, a.tip) || (fireHeight !== null && fireHeight !== undefined) || (reach !== null && reach !== undefined)) {
+          throw new EditError('The arm can only turn with a gun at its tip: use the ready-made settings (one gun turning all the way round), or leave the arm still.');
+        }
+      });
+    }
     var nodes = world.nodes, oldNn = nodes.length, changes = [], made = [], turrets = [];
     plans.forEach(function (tp) {
       var t = tp[0], plan = tp[1], tn = nodes[t].name, zone = nodes[t].zone_id;
@@ -1052,8 +1292,8 @@
         var a = g.at, up = mm(a[1] + MARKER * (g.tall === null ? NO_BOX_TALL : g.tall));
         changes.push(ch('nodes.json', 'Added the gun ' + g.name + ' to ' + tn + ' (nodes ' + idx[0] + ' to ' + idx[idx.length - 1] + ')',
           'An invisible gun that turns ' + where + ', ' + num(a[1]) + ' m up, at ' + num(a[0]) + ', ' + num(a[2]) + ' ' +
-          'from ' + tn + '\'s middle. It has no model, so nothing new is drawn or can be hit; it goes quiet when ' +
-          tn + '\'s healthy part goes, as its aiTurrets.zrd entry says. Its target marker (where missiles home) is ' + num(up) + ' m up.',
+          'from ' + tn + '\'s middle. ' + (arm ? 'The arm is put on it below; it goes quiet when ' : 'It has no model, so nothing new is drawn or can be hit; it goes quiet when ') +
+          tn + '\'s healthy part goes, as its aiTurrets.zrd entry says.' + (arm ? '' : ' Its target marker (where missiles home) is ' + num(up) + ' m up.'),
           idx[0], 'name', undefined, g.name, '"name": "' + g.name + '"'));
       });
       changes.push(ch('nodes.json', 'Listed the new guns under ' + tn, tn + ' holds its guns as its last ' +
@@ -1065,6 +1305,11 @@
     if (c) changes.push(c);
     c = sizeFix(world, 'node_array_size', newNn, 1);
     if (c) changes.push(c);
+    if (arm) {
+      targets.forEach(function (t) { var r = turnArm(world, t); changes = changes.concat(r.changes); made = made.concat(r.made); });
+      c = sizeFix(world, 'model_array_size', world.models.length, 1);
+      if (c) changes.push(c);
+    }
     var notes = [turrets.length + ' gun' + (turrets.length === 1 ? '' : 's') + ' made. Each needs its entry in aiTurrets.zrd: ' +
       'add them with the turret table (the page does it), or paste them from turrets.txt.'];
     return { changes: changes, made: made, notes: notes, turrets: turrets };
@@ -1106,7 +1351,7 @@
     return { shape: shape, slits: slits === undefined ? null : slits, weapon: weapon || p.weapon || 'ERLaser_Large',
              fire_rate: fireRate !== null && fireRate !== undefined ? fireRate : (same && p.fire_rate !== undefined ? p.fire_rate : 0.125),
              fire_limits: fireLimits !== null && fireLimits !== undefined ? fireLimits : (same && p.fire_limits ? p.fire_limits : null),
-             at: at === undefined ? null : at };
+             at: at === undefined ? null : at, arm: !given && !!p.arm && !!at && at.every(function (v, i) { return v === p.at[i]; }) };
   }
 
   function turretsText(entries) {
@@ -1265,7 +1510,7 @@
               resolveNode: resolveNode, recognize: recognize, worldLine: worldLine, WORLDS: WORLDS, FILES: FILES,
               makeTurrets: makeTurrets, turretEntry: turretEntry, turretsText: turretsText, turretSettings: turretSettings,
               presetFor: presetFor, wallAt: wallAt, TURRETS: TURRETS, defaultShape: defaultShape,
-              turretTargets: turretTargets, slitAt: slitAt,
+              turretTargets: turretTargets, slitAt: slitAt, turnArms: turnArms, armFor: armFor, ARMS: ARMS,
               vehiclesIn: vehiclesIn, vehicleTextures: vehicleTextures, ownTextures: ownTextures, namesStart: namesStart,
               manifestRows: manifestRows, pictureSteps: pictureSteps, picturesText: picturesText };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
@@ -1287,8 +1532,10 @@
     ['skin', 'Give a vehicle its own textures', 'For a vehicle you made on this page (or one of the game\'s): new textures only it uses, on the vehicle and its wreck. You then paint the pictures and add them to rimage.zbd; the steps come after the edit.'],
     ['copy', 'Copy a weapon model under a new name', 'A node and everything under it, copied under a name you choose (railgun.flt from hvy_gauss.flt), so weapons.json can name it.'],
     ['bullets', 'Bigger machine-gun bullets', 'The machine gun\'s bullet is one point of light and can\'t be made bigger. This swaps it for a thin streak like the autocannon\'s.'],
-    ['turret', 'Make a building shoot (a turret)', 'Invisible guns on a building: they fire while it stands and go quiet when it is destroyed. The gun itself can\'t be shot. Then add their entries to aiTurrets.zrd (below the result).']
+    ['turret', 'Make a building shoot (a turret)', 'Invisible guns on a building: they fire while it stands and go quiet when it is destroyed. The gun itself can\'t be shot. Then add their entries to aiTurrets.zrd (below the result).'],
+    ['arm', 'Make a laser tower\'s arm turn', 'For c1\'s naval laser towers you have already made turrets with this page: the arm turns and tilts as the gun aims. Your weapon and numbers in aiTurrets.zrd stay, and reader.zbd doesn\'t change. For a tower that isn\'t a turret yet, use the edit above.']
   ];
+  var ARM_SAYS = 'The arm turns with the gun: it follows the target, slowly and in small steps, as the game\'s own turrets do. The target marker, where missiles home, sits lower: 54.4 m up instead of 56.5. The tower is more dangerous close up: it can hit a mech 16 to 25 m away, where a still arm mostly gets in its own way.';
 
   var SELF = document.currentScript ? document.currentScript.src : '';
   var WASM = SELF.replace(/[^\/]*$/, '') + 'mech3ax-gamez.wasm';
@@ -1506,6 +1753,10 @@
           inp.name = field(fields, 'Name for the copy', 'ge-newname', '', 'Up to ' + TABLE.node_name + ' letters; weapons.json names it.');
         } else if (which === 'skin') skinFields(fields, inp);
         else if (which === 'turret') turretFields(fields, inp);
+        else if (which === 'arm') {
+          inp.node = field(fields, 'Laser tower', 'ge-node', 'lastower', 'Its node (lastower01), or lastower for both. Only these towers: the page knows which part of their model is the arm.');
+          fields.appendChild(el('p', 'wc-hint', ARM_SAYS));
+        }
       }
       opSel.addEventListener('change', function () { lastOp = opSel.value; fill(); });
       fill();
@@ -1611,7 +1862,22 @@
       inp.rate = field(fields, 'Seconds between shots', 'ge-rate', '', 'FIRE_RATE: 0.1 is ten shots a second.');
       inp.burst = field(fields, 'Burst and pause (optional)', 'ge-burst', '', 'FIRE_LIMITS: seconds of firing, then seconds of rest, for example 1 3. Empty: it fires without stopping.');
       inp.marker = field(fields, 'Target marker height (optional)', 'ge-marker', '', 'Where missiles home: meters above the building\'s ground. Empty: at a slit\'s gun, half a meter above a gun on an arm (lastower\'s), 5.2 m above a gun at the middle of a roof. It can\'t be below the gun; much lower than the empty setting and the building hides the gun.');
-      var at = null;
+      var at = null, armRow = el('label', 'ge-choice'), arm = el('input'), armHint = el('p', 'wc-hint', '');
+      arm.type = 'checkbox'; arm.id = 'ge-arm';
+      armRow.appendChild(arm);
+      armRow.appendChild(el('span', '', ' The arm turns with the gun'));
+      fields.appendChild(armRow);
+      fields.appendChild(armHint);
+      inp.arm = arm;
+
+      function armChoice() {  // on for the towers whose arm the page knows; no choice for anything else
+        var spec = nodeSpec(value(inp.node)), known = false;
+        try { known = turretTargets(world, spec).every(function (t) { return !!armFor(world, t); }); } catch (e) { /* said when the edit is tried */ }
+        known = known && at !== null;
+        arm.checked = known; armRow.hidden = !known;
+        armHint.textContent = known ? ARM_SAYS + ' Untick it to leave the tower as it looks now.' :
+          'Nothing on the building moves as the gun aims. Only the naval laser towers (lastower) have a part the page can turn.';
+      }
 
       function slitTable(rows) {
         slitBox.textContent = '';
@@ -1653,6 +1919,7 @@
           inp.weapon.value = p.weapon; inp.rate.value = String(p.fire_rate);
           inp.burst.value = p.fire_limits ? p.fire_limits.join(' ') : '';
           slitTable(p.slits || []);
+          armChoice();
           return;
         }
         preset.textContent = '';
@@ -1665,13 +1932,16 @@
         }
         if (!inp.weapon.value) { inp.weapon.value = 'ERLaser_Large'; inp.rate.value = '0.125'; inp.burst.value = '0.125 3'; }
         slitTable([]);
+        armChoice();
       }
       inp.node.addEventListener('change', fromBuilding);
       shape.addEventListener('change', function () {
         var p = presetFor(nodeSpec(value(inp.node)));
         at = p && p.at && shape.value === p.shape ? p.at : null;
         slitTable(p && p.slits ? p.slits : []);
+        armChoice();
       });
+      armChoice();
       inp.at = function () { return at; };
     }
 
@@ -1701,7 +1971,7 @@
       if (burst.length && burst.length !== 2) throw new EditError('Burst and pause: two numbers, seconds of firing and seconds of rest, or leave it empty.');
       burst = burst.map(function (x) { return numberIn({ value: x }, 'Burst and pause'); });
       var marker = value(inp.marker) ? numberIn(inp.marker, 'Target marker height') : null;
-      var report = makeTurrets(world, nodeSpec(value(inp.node)), inp.shape.value, slits, null, null, null, 1, inp.at(), marker);
+      var report = makeTurrets(world, nodeSpec(value(inp.node)), inp.shape.value, slits, null, null, null, 1, inp.at(), marker, inp.arm.checked);
       guns = guns.concat(report.turrets.map(function (t) { return turretEntry(t, weapon, rate, burst.length ? burst : null, null); }));
       return report;
     }
@@ -1771,6 +2041,9 @@
           pictures = pictures.concat(report.pictures);
         } else if (which === 'turret') {
           report = turretAttempt(inp);
+        } else if (which === 'arm') {
+          if (!value(inp.node)) throw new EditError('Give the tower\'s node name, or lastower for both.');
+          report = turnArms(world, nodeSpec(value(inp.node)));
         } else report = biggerMgBullets(world);
       } catch (e) {
         if (!(e instanceof EditError)) throw e;

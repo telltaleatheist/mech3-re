@@ -754,15 +754,16 @@ def weapon_look(world, weapons, weapon, new_name=None, texture_name=None, only=N
 
 # ---- operation 5: make a building a turret ----
 
-def load_turret_presets():
+def load_turret_presets(mark='/*TURRETS*/'):
     """The ready-made turret settings for the game's own buildings, from the table between /*TURRETS*/ and /*END*/ in
-    web/gamez-edit.js."""
+    web/gamez-edit.js; with /*ARMS*/, the arms that can turn."""
     js = (HERE / 'web' / 'gamez-edit.js').read_text()
-    start = js.index('/*TURRETS*/') + len('/*TURRETS*/')
+    start = js.index(mark) + len(mark)
     return json.loads(js[start:js.index('/*END*/', start)])
 
 
 TURRET_PRESETS = load_turret_presets()
+ARMS = load_turret_presets('/*ARMS*/')
 DIAG = 0.7071067811865476  # the four diagonal directions' x and z, for the wall's distance (no trigonometry: Python and
                            # JavaScript give the same numbers)
 MUZZLE = 0.3  # a slit turret's firepoint, this far out in front of its gun
@@ -988,12 +989,271 @@ def turret_plan(world, target, shape, slits, height, fire_height, reach, at=None
         if clash:
             raise EditError(f'{where_is(world, clash[0])} already has a name starting "{g["name"]}": {tn} already has '
                             'guns from this page. Start again from the stock gamez.zbd (or the one before you added '
-                            'them).')
+                            'them).' + (' To make its arm turn, pick "Make a laser tower\'s arm turn" instead.'
+                                        if arm_for(world, target) else ''))
     return plan
 
 
+# ---- a tower's arm turning with its gun (docs/vehicles.md, A tower's arm) ----
+
+def arm_for(world, target):
+    name = world['nodes'][target]['name']
+    return next((v for k, v in ARMS.items() if re.fullmatch(re.escape(k) + r'[0-9]+', name)), None)
+
+
+def near(a, b):
+    return abs(a - b) < 0.001
+
+
+def is_vec(v, want):
+    return all(near(a, b) for a, b in zip(v, want))
+
+
+def place_of(n):
+    """A node's place, or None when it is also turned, scaled or has a matrix of its own."""
+    d = n['data'].get('Object3d') if isinstance(n.get('data'), dict) else None
+    if not isinstance(d, dict):
+        return None
+    if d.get('transform') == 'Initial':
+        return [0.0, 0.0, 0.0]
+    t = d['transform'].get('RotateTranslateScale') if isinstance(d.get('transform'), dict) else None
+    if not t or t.get('original') or not is_vec([t['rotate'][k] for k in 'xyz'], [0, 0, 0]) or \
+            not is_vec([t['scale'][k] for k in 'xyz'], [1, 1, 1]):
+        return None
+    return [t['translate'][k] for k in 'xyz']
+
+
+def used(polys, key):
+    return sorted({v for q in polys for v in (q.get(key) or [])})
+
+
+def box_of(vs):
+    return {'a': {k: min(v[k] for v in vs) for k in 'xyz'}, 'b': {k: max(v[k] for v in vs) for k in 'xyz'}}
+
+
+def arm_model(world, target):
+    """The tower's healthy node and its model, with every refusal that isn't about a gun."""
+    nodes, models = world['nodes'], world['models']
+    t = nodes[target]
+    tn, arm = t['name'], arm_for(world, target)
+    if not arm:
+        raise EditError('The page can only turn the arm of the naval laser towers (lastower01 and lastower02 in c1), '
+                        f'and {tn} isn\'t one. Its gun works all the same: it aims without anything moving.')
+    h = next((c for c in t['child_indices'] if 0 <= c < len(nodes) and nodes[c]['name'] == 'healthy'), None)
+    if h is None:
+        raise EditError(f'{tn} has no part named "healthy" right under it, so the page can\'t find its arm.')
+    if nodes[h]['child_indices']:
+        if any(0 <= c < len(nodes) and nodes[c]['name'] == tn + '_t1' for c in nodes[h]['child_indices']):
+            raise EditError(f'{tn}\'s arm already turns with its gun.')
+        raise EditError(f'{tn}\'s healthy part has other parts under it, unlike the game\'s, so the page leaves it '
+            f'alone.')
+    place, mo = place_of(nodes[h]), nodes[h]['model_index']
+    m = models[mo] if 0 <= mo < len(models) else None
+    ok = bool(m) and place is not None and is_vec(place, [0, 0, 0])
+    ok = ok and len(m['polygons']) == arm['polygons'] and len(m['vertices']) == arm['vertices'] and \
+        len(m['normals']) == arm['normals'] and not m['morphs'] and not m['lights']
+    if ok:
+        base, top = m['polygons'][:arm['base']], m['polygons'][arm['base']:]
+        if any(set(used(base, k)) & set(used(top, k)) for k in ('vertex_indices', 'normal_indices')):
+            ok = False
+        b = box_of([m['vertices'][v] for v in used(top, 'vertex_indices')])
+        ok = ok and is_vec(list(b['a'].values()), arm['box'][0]) and is_vec(list(b['b'].values()), arm['box'][1])
+    if not ok:
+        raise EditError(f'{tn}\'s model isn\'t the game\'s own shape, so the page can\'t tell which part of it is the '
+            f'arm.')
+    return {'arm': arm, 'healthy': h, 'model': mo}
+
+
+def arm_gun(world, target, arm):
+    """The gun the turret step put on the tower, checked to be where it put it: its nodes, and the height of a marker
+    the modder chose (None: the page's own, or an older version's)."""
+    nodes = world['nodes']
+    t = nodes[target]
+    tn = t['name']
+    guns = [c for c in t['child_indices'] if 0 <= c < len(nodes) and nodes[c]['name'].startswith(tn + '_t')]
+    if not guns:
+        raise EditError(f'{tn} has no gun from this page yet. Use "Make a building shoot (a turret)": it can turn the '
+                        'arm in the same go.')
+    if len(guns) > 1:
+        raise EditError(f'{tn} has {len(guns)} guns, and the arm can only follow one.')
+    moved = (' It was moved or changed after the page made it, and turning the arm would put it back at the arm\'s '
+             'tip, so nothing was done. To turn the arm, make the turret again from the gamez.zbd you had before it.')
+    chain = [guns[0]]
+    for nm in ('healthy', 'turret', 'gun'):
+        kids = nodes[chain[-1]]['child_indices']
+        if len(kids) != 1 or not 0 <= kids[0] < len(nodes) or nodes[kids[0]]['name'] != nm:
+            raise EditError(f'{tn}\'s gun isn\'t built the way the page builds it ({nm} isn\'t where it should be).'
+                + moved)
+        chain.append(kids[0])
+    fire = list(nodes[chain[3]]['child_indices'])
+    names = ['firepoint'] if len(fire) == 1 else ['firepoint1', 'firepoint2']
+    if len(fire) != len(names) or any(not 0 <= c < len(nodes) or nodes[c]['name'] != nm or nodes[c]['child_indices']
+                                      for c, nm in zip(fire, names)):
+        raise EditError(f'{tn}\'s gun isn\'t built the way the page builds it (its firepoint isn\'t where it should '
+            f'be).' + moved)
+    at = place_of(nodes[guns[0]])
+    if at is None or not is_vec(at, arm['tip']):
+        raise EditError(f'{tn}\'s gun isn\'t at the tip of the arm, where the page puts it.' + moved)
+    for c in chain[1:]:
+        q = place_of(nodes[c])
+        if q is None or not is_vec(q, [0, 0, 0]) or nodes[c]['model_index'] != -1:
+            raise EditError(f'{tn}\'s gun has parts that were moved or given a model.' + moved)
+    for k, c in enumerate(fire):
+        q = place_of(nodes[c])
+        out = [k - 0.5 if len(fire) == 2 else 0, 0, -MUZZLE]
+        if q is None or not is_vec(q, out) or nodes[c]['model_index'] != -1 or \
+                nodes[guns[0]]['model_index'] != -1:
+            raise EditError(f'{tn}\'s firepoint isn\'t where the page puts it.' + moved)
+    g, marker = nodes[guns[0]], None
+    if g['flags']['bbox_model']:
+        tall = g['model_bbox']['b']['y'] - g['model_bbox']['a']['y']
+        if not near(tall, mm(AT_LIFT / MARKER)):
+            marker = mm(at[1] + MARKER * tall)
+    return {'chain': chain, 'fire': fire, 'marker': marker}
+
+
+def part_of(m, polys, turn=None):
+    """Some of a model's polygons as a model of their own; `turn` moves its points and normals."""
+    c, vs, ns = copy.deepcopy(m), used(polys, 'vertex_indices'), used(polys, 'normal_indices')
+    c['polygons'] = copy.deepcopy(polys)
+    for q in c['polygons']:
+        q['vertex_indices'] = [vs.index(v) for v in q['vertex_indices']]
+        if q['normal_indices']:
+            q['normal_indices'] = [ns.index(v) for v in q['normal_indices']]
+    c['vertices'] = [turn(m['vertices'][v], True) if turn else dict(m['vertices'][v]) for v in vs]
+    c['normals'] = [turn(m['normals'][v], False) if turn else dict(m['normals'][v]) for v in ns]
+    b, half = box_of(c['vertices']), {}
+    for k in 'xyz':
+        c['bbox_mid'][k] = (b['a'][k] + b['b'][k]) / 2
+        half[k] = b['b'][k] - c['bbox_mid'][k]
+    c['bbox_diag'] = math.sqrt(half['x'] * half['x'] + half['y'] * half['y'] + half['z'] * half['z'])
+    c['parent_count'] = 1
+    return c, b
+
+
+def put_box(n, box, own):
+    zero = {'a': {'x': 0.0, 'y': 0.0, 'z': 0.0}, 'b': {'x': 0.0, 'y': 0.0, 'z': 0.0}}
+    n['flags']['bbox_node'], n['flags']['bbox_model'], n['flags']['bbox_child'] = True, own, not own
+    n['node_bbox'] = copy.deepcopy(box)
+    n['model_bbox'], n['child_bbox'] = copy.deepcopy(box if own else zero), copy.deepcopy(zero if own else box)
+
+
+def arm_box(arm):
+    """The raised arm's box about its pivot."""
+    return {e: {k: b[i] - arm['pivot'][i] for i, k in enumerate('xyz')} for e, b in zip('ab', arm['box'])}
+
+
+def arm_marker(arm):
+    b = arm_box(arm)
+    return mm(arm['pivot'][1] + MARKER * (b['b']['y'] - b['a']['y']))
+
+
+def turn_arm(world, target):
+    nodes, models = world['nodes'], world['models']
+    tn = nodes[target]['name']
+    am = arm_model(world, target)
+    arm, h = am['arm'], am['healthy']
+    g = arm_gun(world, target, arm)
+    p, src, zone = arm['pivot'], models[am['model']], nodes[target]['zone_id']
+
+    def turn(v, place):  # from the tower's frame to the lowered gun's: 45 degrees down about x
+        x, y, z = ((v[k] - p[i] if place else v[k]) for i, k in enumerate('xyz'))
+        return {'x': x + 0.0, 'y': y * DIAG + z * DIAG + 0.0, 'z': z * DIAG - y * DIAG + 0.0}
+    base, base_box = part_of(src, src['polygons'][:arm['base']])
+    top, top_box = part_of(src, src['polygons'][arm['base']:], turn)
+    # The last node on the stock model keeps its number: a model no node uses can't be read back from the .zbd.
+    last = sum(1 for n in nodes if n.get('model_index') == am['model']) == 1
+    bi = am['model'] if last else len(models)
+    ti = len(models) + (0 if last else 1)
+    gun, turret, raised = nodes[g['chain'][3]], nodes[g['chain'][0]], arm_box(arm)
+    if last:
+        models[bi] = base
+    else:
+        models.append(base)
+        src['parent_count'] = max(1, src['parent_count'] - 1)
+    models.append(top)
+    made = [{'kind': 'model', 'index': i, 'from': am['model']} for i in ([ti] if last else [bi, ti])]
+    hn = nodes[h]
+    hn['model_index'], gun['model_index'] = bi, ti
+
+    def place(n, at, tilt=False):
+        o = n['data']['Object3d']
+        o['transform'] = turret_node(world, '', target, zone, at)['data']['Object3d']['transform']
+        o['signs'] = 12 if tilt else 4108
+        if tilt:
+            o['transform']['RotateTranslateScale']['rotate']['x'] = math.pi / 4
+    place(turret, p)
+    place(gun, [0.0, 0.0, 0.0], True)
+    tip = turn(dict(zip('xyz', arm['tip'])), True)
+    for k, c in enumerate(g['fire']):
+        place(nodes[c], [mm(tip['x'] + (k - 0.5 if len(g['fire']) == 2 else 0)), mm(tip['y']), mm(tip['z'] - MUZZLE)])
+    put_box(gun, top_box, True)
+    for k in (2, 1, 0):
+        put_box(nodes[g['chain'][k]], raised, False)
+    tall, up = raised['b']['y'] - raised['a']['y'], arm_marker(arm)
+    if g['marker'] is not None and g['marker'] > up:  # the modder's own marker: a box of the turret's own, up to it
+        up = g['marker']
+        tall = mm((up - p[1]) / MARKER)
+        turret['flags']['bbox_model'] = True
+        turret['model_bbox'] = {'a': {'x': raised['a']['x'], 'y': raised['a']['y'], 'z': 0.0},
+                                'b': {'x': raised['b']['x'], 'y': raised['a']['y'] + tall, 'z': 0.0}}
+        turret['node_bbox']['b']['y'] = raised['a']['y'] + tall
+    nodes[target]['child_indices'] = [c for c in nodes[target]['child_indices'] if c not in (g['chain'][0], h)] + [h]
+    hn['child_indices'] = [g['chain'][0]]
+    hn['child_array_ptr'] = nodes[target].get('child_array_ptr') or 1
+    turret['parent_indices'] = [h]
+    hn['flags']['bbox_child'] = True
+    hn['model_bbox'] = copy.deepcopy(base_box)
+    hn['child_bbox'] = {e: dict(zip('xyz', b)) for e, b in zip('ab', arm['box'])}
+    changes = [
+        ch('models.json', f'Cut {tn}\'s model in two (models {bi} and {ti})',
+           (f'Model {bi} was the whole tower, and no other node uses it now. It keeps its' if last else
+            f'Model {am["model"]} is the whole tower. Model {bi} is a copy of its') +
+           f' first {arm["base"]} polygons, the tower '
+           f'without its arm; model {ti} is a copy of the other {arm["polygons"] - arm["base"]}, the arm, lowered '
+               f'from 45 degrees up '
+           'to level, as a gun\'s model is.', index=bi),
+        ch('nodes.json', f'Gave the gun of {tn}_t1 the arm', 'The game turns and tilts this part as the gun aims, so '
+           'the arm turns with it. Until the gun first aims it stands as it always did.', index=g['chain'][3],
+               field='model_index',
+           old=-1, new=ti, search=f'"model_index": {ti}'),
+        ch('nodes.json', f'Moved the gun {tn}_t1 under {tn}\'s healthy part, to the top of the stand',
+           f'The arm turns about this place, {num(p[1])} m up. Under the healthy part, a hit on the arm still damages '
+               f'the '
+           'tower, and the arm goes when the tower is destroyed. The shots still leave from the arm\'s tip. The target '
+           f'marker (where missiles home) is now {num(up)} m up.', index=g['chain'][0], field='parent_indices',
+           search=f'"name": "{tn}_t1"'),
+        ch('nodes.json', f'Listed {tn}\'s healthy part last', f'So the game still finds {tn}\'s own target and '
+           'centroid parts before the gun\'s.', index=target, field='child_indices', search=f'"name": "{tn}"')]
+    if not last:
+        changes.insert(1, ch('nodes.json', f'Gave {tn}\'s healthy part the tower without its arm', 'The arm is on the '
+            'gun now.',
+                             index=h, field='model_index', old=am['model'], new=bi, search=f'"model_index": {bi}'))
+    return {'changes': changes, 'made': made}
+
+
+def turn_arms(world, spec):
+    """The towers `spec` names, each with the gun the turret step gave it, get an arm that turns with the gun."""
+    targets, changes, made = turret_targets(world, spec), [], []
+    for t in targets:  # every refusal before any change
+        if cls_of(world['nodes'][t]) != 'Object3d':
+            raise EditError(f'{where_is(world, t)} isn\'t a tower\'s own node (like lastower01).')
+        arm_gun(world, t, arm_model(world, t)['arm'])
+    for t in targets:
+        r = turn_arm(world, t)
+        changes += r['changes']
+        made += r['made']
+    t = size_fix(world, 'model_array_size', len(world['models']), 1)
+    if t:
+        changes.append(t)
+    return {'changes': changes, 'made': made,
+            'notes': ['The gun\'s name and parts are the same, so aiTurrets.zrd (your reader.zbd) stays as it is, '
+                'with the '
+                      'weapon and numbers you gave it.']}
+
+
 def make_turrets(world, spec, shape, slits=None, height=None, fire_height=None, reach=None, firepoints=1, at=None,
-                 marker=None):
+                 marker=None, arm=False):
     """Each building `spec` names gets invisible guns: under it, as its last child, a node per gun with healthy,
     turret, gun and firepoint under it (docs/vehicles.md, Turrets on a building). Returns the report, with
     'turrets': for each gun, its aiTurrets.zrd entry's parts (turret_entry makes the entry)."""
@@ -1001,6 +1261,11 @@ def make_turrets(world, spec, shape, slits=None, height=None, fire_height=None, 
         raise EditError(f'A turret has one or two firepoints, and {firepoints} were asked for.')
     targets = turret_targets(world, spec)
     plans = [(t, turret_plan(world, t, shape, slits, height, fire_height, reach, at, marker)) for t in targets]
+    for t in targets if arm else []:
+        a = arm_model(world, t)['arm']
+        if shape != 'circle' or at is None or not is_vec(at, a['tip']) or fire_height is not None or reach is not None:
+            raise EditError('The arm can only turn with a gun at its tip: use the ready-made settings (one gun '
+                            'turning all the way round), or leave the arm still.')
     nodes = world['nodes']
     old_nn = len(nodes)
     changes, made, turrets = [], [], []
@@ -1030,9 +1295,11 @@ def make_turrets(world, spec, shape, slits=None, height=None, fire_height=None, 
             changes.append(ch('nodes.json', f'Added the gun {g["name"]} to {tn} (nodes {idx[0]} to {idx[-1]})',
                               f'An invisible gun that turns {where}, {num(a[1])} m up, at {num(a[0])}, {num(a[2])} '
                               f'from {tn}\'s '
-                              'middle. It has no model, so nothing new is drawn or can be hit; it goes quiet when '
-                              f'{tn}\'s healthy part goes, as its aiTurrets.zrd entry says. Its target marker (where missiles '
-                              f'home) is {num(up)} m up.',
+                              'middle. ' + ('The arm is put on it below; it goes quiet when ' if arm else
+                                            'It has no model, so nothing new is drawn or can be hit; it goes quiet '
+                                                'when ') +
+                              f'{tn}\'s healthy part goes, as its aiTurrets.zrd entry says.' +
+                              ('' if arm else f' Its target marker (where missiles home) is {num(up)} m up.'),
                               index=idx[0], field='name', new=g['name'], search=f'"name": "{g["name"]}"'))
         changes.append(ch('nodes.json', f'Listed the new guns under {tn}', f'{tn} holds its guns as its last '
                           'children, after its own parts, so the game still finds its own healthy, target and centroid '
@@ -1044,6 +1311,14 @@ def make_turrets(world, spec, shape, slits=None, height=None, fire_height=None, 
     t = size_fix(world, 'node_array_size', new_nn, 1)
     if t:
         changes.append(t)
+    if arm:
+        for t in targets:
+            r = turn_arm(world, t)
+            changes += r['changes']
+            made += r['made']
+        t = size_fix(world, 'model_array_size', len(world['models']), 1)
+        if t:
+            changes.append(t)
     notes = [f'{len(turrets)} gun{"" if len(turrets) == 1 else "s"} made. Each needs its entry in aiTurrets.zrd: '
              'add them with the turret table (the page does it), or paste them from turrets.txt.']
     return {'changes': changes, 'made': made, 'notes': notes, 'turrets': turrets}
@@ -1096,7 +1371,7 @@ def turret_settings(spec, shape=None, slits=None, weapon=None, fire_rate=None, f
     return {'shape': shape, 'slits': slits, 'weapon': weapon or p.get('weapon') or 'ERLaser_Large',
             'fire_rate': fire_rate if fire_rate is not None else (p.get('fire_rate', 0.125) if same else 0.125),
             'fire_limits': fire_limits if fire_limits is not None else (p.get('fire_limits') if same else None),
-            'at': at}
+            'at': at, 'arm': given is None and bool(p.get('arm')) and at == p.get('at')}
 
 
 def turrets_text(entries):
@@ -1186,6 +1461,10 @@ def main(argv=None):
     s.add_argument('--fire-rate', type=float)
     s.add_argument('--fire-limits', metavar='BURST,PAUSE')
     s.add_argument('--detection-range', type=float)
+    s.add_argument('--still-arm', action='store_true', help='leave a laser tower\'s arm as it is (without it, the arm '
+                   'turns with the ready-made gun)')
+    s = sub.add_parser('arm', help='make the arm of a laser tower turn that is already a turret from this page')
+    s.add_argument('node', help='lastower01, its number, or lastower for both')
     args = p.parse_args(argv)
 
     def node_arg(v):
@@ -1218,9 +1497,12 @@ def main(argv=None):
             at = [float(y) for y in args.at.split(',')] if args.at else None
             st = turret_settings(spec, args.shape, slits, args.weapon, args.fire_rate, fl, at)
             report = make_turrets(world, spec, st['shape'], st['slits'], args.height, args.fire_height, args.reach,
-                                  args.firepoints, st['at'], args.marker_height)
+                                  args.firepoints, st['at'], args.marker_height,
+                                  st['arm'] and not args.still_arm and args.fire_height is None and args.reach is None)
             report['entries'] = [turret_entry(t, st['weapon'], st['fire_rate'], st['fire_limits'],
                                               args.detection_range) for t in report['turrets']]
+        elif args.op == 'arm':
+            report = turn_arms(world, node_arg(args.node))
         else:
             report = bigger_mg_bullets(world)
     except EditError as e:

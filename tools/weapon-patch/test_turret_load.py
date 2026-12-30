@@ -11,12 +11,19 @@ DEACTIVATE naming another part, the boxes without bbox_model) and the test must 
 head to the last free slot's link past the list, so the written file's head is put on the first gun, the gun's link
 on to the old head: the load's first new node takes the gun's slot.)
 
-    python3 tools/weapon-patch/test_turret_load.py [--game GAME] [--build BUILD] [--no-breaks] [--tower]
+    python3 tools/weapon-patch/test_turret_load.py [--game GAME] [--build BUILD] [--no-breaks] [--tower | --arm]
 
 --tower does the same for c1m4's naval laser towers (lastower's ready-made lasers, mw3tests'
 mission_c1m4_tower_turrets_headless, MW3_TOWER_MOD), each with its gun and the gun's matrix set (the aim reads it with
 no null check in the exe); its breaks name a gun that isn't there, put the centroid level with the arm's top (nothing
 sees it) and drop bbox_model.
+
+--arm: the same towers with their arms then made to turn (BT-293), mw3tests' mission_c1m4_tower_arm_headless: raised as
+in the stock model until the first aim, then turned at the player, shots on the player, a line down through the arm
+meeting it where it is and not where it was; lastower01 destroyed by hits on the arm, lastower02 by hits on the plinth,
+the arms gone with them and the other turrets on; and a healthy part hidden by hand. And
+tower_arm_takes_an_older_save_headless: a save made without the turning arm, lastower01 destroyed in it. The breaks put
+the gun beside the healthy part, the healthy part first, the arm on a part that doesn't turn, and the gun level at rest.
 
 GAME defaults to game/mw3-1.2 at the top of the repository, BUILD to build. Runs mw3tests under run_capped.py with no
 sound, the right folder through the test ledger; every file it makes goes to a temporary folder. The game's files are read, never changed.
@@ -64,8 +71,9 @@ Z.load(fs.readFileSync(path.join(web, 'mech3ax-gamez.wasm'))).then((z) => {
 """
 
 
-def make_mod(game, tmp, label, wrong=None, spec='rbunk'):
-    """The folder to mount: `spec`'s ready-made guns, or with one thing made wrong."""
+def make_mod(game, tmp, label, wrong=None, spec='rbunk', arm=False):
+    """The folder to mount: `spec`'s ready-made guns, or with one thing made wrong; `arm`: the towers' arms then turned
+    by the edit for towers made turrets before."""
     stock = tmp / 'c1'
     if not stock.is_dir():
         subprocess.run(['node', '-e', UNPACK_RUN, str(HERE / 'web'), str(game / 'zbd' / 'c1' / 'gamez.zbd'),
@@ -75,6 +83,22 @@ def make_mod(game, tmp, label, wrong=None, spec='rbunk'):
     old_nn = len(w['nodes'])
     r = edit_gamez.make_turrets(w, spec, st['shape'], st['slits'], None, None, None, 1, st['at'],
                                 56.0 if wrong == 'atgun' else None)  # a tower's gun level with the arm's top
+    if arm:
+        edit_gamez.turn_arms(w, spec)
+    for t in [i for i, n in enumerate(w['nodes']) if arm and n['name'] in ('lastower01', 'lastower02')]:
+        n = w['nodes']
+        k = n[t]['child_indices']
+        h, g = k[-1], n[k[-1]]['child_indices'][0]
+        inner = n[g]['child_indices'][0]
+        gun = n[n[inner]['child_indices'][0]]['child_indices'][0]
+        if wrong == 'outside':  # the gun beside the healthy part, not under it: the arm outlives the tower
+            n[t]['child_indices'], n[h]['child_indices'], n[g]['parent_indices'] = k + [g], [], [t]
+        if wrong == 'healthyfirst':  # the game finds the gun's target and centroid before the tower's
+            n[t]['child_indices'] = [h] + k[:-1]
+        if wrong == 'stiff':  # the arm on a part that doesn't turn
+            n[inner]['model_index'], n[gun]['model_index'] = n[gun]['model_index'], -1
+        if wrong == 'level':  # the gun not raised at rest
+            n[gun]['data']['Object3d']['transform']['RotateTranslateScale']['rotate']['x'] = 0.0
     if wrong == 'first':
         for n in w['nodes']:
             k = n['child_indices']
@@ -146,6 +170,34 @@ def tower(game, build, tmp, argv):
     return 1 if missed else 0
 
 
+ARM, ARM_SAVE = 'mission_c1m4_tower_arm_headless', 'tower_arm_takes_an_older_save_headless'
+
+
+def arms(game, build, tmp, argv):
+    """--arm: the towers' arms turning with their guns (mw3tests' ARM and ARM_SAVE, MW3_TOWER_ARM_MOD; the older save is
+    made on the towers without it, MW3_TOWER_STILL_MOD)."""
+    os.environ['MW3_TOWER_STILL_MOD'] = str(make_mod(game, tmp, 'still', spec='lastower'))
+    right = make_mod(game, tmp, 'arm', spec='lastower', arm=True)
+    good = True
+    for test in (ARM, ARM_SAVE):
+        ok, out = run_test(build, right, None, test, 'MW3_TOWER_ARM_MOD')
+        print(out.strip()[-3000:])
+        print(f'{test}: {"pass" if ok else "FAILED"}')
+        good = good and ok
+    if not good or '--no-breaks' in argv:
+        return 0 if good else 1
+    missed = 0
+    for wrong, test in (('outside', ARM), ('outside', ARM_SAVE), ('healthyfirst', ARM), ('stiff', ARM), ('level', ARM)):
+        mod = tmp / f'mod-arm-{wrong}'
+        if not mod.is_dir():
+            make_mod(game, tmp, f'arm-{wrong}', wrong, 'lastower', True)
+        ok, out = run_test(build, mod, wrong, test, 'MW3_TOWER_ARM_MOD')
+        fails = [x.strip() for x in out.splitlines() if 'FAIL' in x or 'EXPECT' in x]
+        print(f'break {wrong}, {test}: {"MISSED" if ok else "caught: " + "; ".join(fails[:4])}')
+        missed += ok
+    return 1 if missed else 0
+
+
 def main(argv):
     def arg(name, default):
         return Path(argv[argv.index(name) + 1]) if name in argv else default
@@ -155,6 +207,8 @@ def main(argv):
         return 0
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
+        if '--arm' in argv:
+            return arms(game, build, tmp, argv)
         if '--tower' in argv:
             return tower(game, build, tmp, argv)
         ok, out = run_test(build, make_mod(game, tmp, 'right'), None)

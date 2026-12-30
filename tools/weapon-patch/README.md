@@ -460,7 +460,8 @@ A vehicle's textures: `test_vehicle_skin.py` holds both twins together on made-u
 `test_gamez_page.py --skin` makes the edit on the page.
 `test_turret_load.py` has the rebuild load c1m1 with the bunkers' guns (`mission_c1_bunker_turrets_headless`): each gun a
 turret with its own parts, centroid and target, marker and centroid at the gun, the player's mech able to see it, the
-free slots intact, and the guns of a destroyed bunker quiet (`--tower`: the same for c1m4's laser towers).
+free slots intact, and the guns of a destroyed bunker quiet (`--tower`: the same for c1m4's laser towers; `--arm`: the
+towers' arms turning at the player in c1m4, the towers destroyed, and an older save).
 
 ### Making a building shoot (turrets)
 
@@ -481,6 +482,7 @@ Keep a copy of both before you start.
      the building's middle, just outside the wall so it can see out. **Add a slit** adds a row; **Remove** takes one away.
    - **Weapon**, **Seconds between shots** and **Burst and pause**: what it fires, as `weapons.json` names it, and how
      often.
+   - **The arm turns with the gun** (the laser towers only): ticked, the tower's arm follows the target (below).
    - **Target marker height** (optional): where guided missiles home, in meters above the building's ground. Empty is
      right for the ready-made buildings (below).
 5. Press **Download the edited gamez.zbd**, rename it to `gamez.zbd` and put it in the world's folder.
@@ -492,14 +494,16 @@ The ready-made settings:
 
 - **The bunkers:** a machine gun at each of the three slits, 3.4 m up, each turning 30 degrees either side. The bunker's
   model has three slits painted on it (the faces with the dark band); the other three faces are sloped armor.
-- **The towers:** one ER large laser at the tip of the arm, 56 m up, turning all the way round.
+- **The towers:** one ER large laser at the tip of the arm, 56 m up, turning all the way round, and the arm turns with
+  it.
 
 Where the target marker goes (missiles home on it; the gun's centroid, from which it looks out and by which others see
 it, sits a little lower):
 
 - **A slit's gun:** at the gun. Missiles hit the wall at the slit.
-- **A gun on an arm** (the towers, or `--at`): half a meter above the gun. Level with the top of the arm, nothing on the
-  ground could see the gun, or target it.
+- **The towers with their arm turning:** 54.4 m up, a little below the arm's tip as it stands at rest.
+- **A gun on an arm that stays still** (the towers with the box unticked, or `--at`): half a meter above the gun. Level
+  with the top of the arm, nothing on the ground could see the gun, or target it.
 - **A gun at the middle of a roof:** 5.2 m above it, as before; much lower and the roof hides the gun.
 - **Your own height:** the **Target marker height** field, or `--marker-height`. It can't be below the gun.
 
@@ -509,6 +513,32 @@ did not.
 **If you added guns with an earlier version of this page** (missiles flew over the bunkers): do the world edit again on
 your stock `gamez.zbd` (step 1 to 5) and put the new file in. Your `reader.zbd` stays as it is, your own changes to
 its turrets included; skip step 6.
+
+**The laser towers' turning arm.** Tick **The arm turns with the gun** and the page cuts the arm off the tower's model
+and puts it on the gun. Until the gun first aims, the tower looks just as it did. What changes:
+
+- **The arm follows the target**, slowly and in small steps: a quarter turn takes about seven seconds in c1m4. That is
+  how the game turns every turret (one of them each frame), not a fault.
+- **The tower is more dangerous close up.** With the arm still, the beam of a gun aimed at a mech near the foot mostly
+  ends in the tower itself. With the arm turning, the gun reaches down and hits a mech 16 to 25 m away. If that is too
+  hard, pick a weaker weapon, or untick the box.
+- **The target marker sits lower**, 54.4 m up instead of 56.5.
+- **The arm can be shot**, and that damages the tower as a hit on its foot does. When the tower goes, the arm goes with
+  it.
+
+Only the naval laser towers (`lastower01`, `lastower02`) can do this: the page knows which part of their model is the
+arm. A bunker's slits are painted on, and other buildings keep their shape; the box isn't shown for them.
+
+**If your towers are turrets already:**
+
+1. Drop the `gamez.zbd` you use now, the one with the guns in it, in the world edit.
+2. Pick **Make a laser tower's arm turn**. `lastower` in **Building** does both towers; `lastower01` only the first.
+3. Press **Make this edit**, then **Download the edited gamez.zbd**, rename it to `gamez.zbd` and put it in the world's
+   folder.
+
+There is no `reader.zbd` step: your weapon and your own numbers in `aiTurrets.zrd` stay as they are, and so does a
+target marker you raised above 54.4 m. If you moved the gun or its firepoint yourself, or changed the tower's model, the
+page says so and changes nothing. Saved games made before the change still load.
 
 Your guns' numbers in `aiTurrets.zrd`, if you tune them:
 
@@ -520,7 +550,8 @@ Your guns' numbers in `aiTurrets.zrd`, if you tune them:
 
 What to know:
 
-- **The gun can't be shot.** It has no model; you destroy the building, and its guns go quiet.
+- **The gun can't be shot** (but a tower's turning arm can). It has no model; you destroy the building, and its guns go
+  quiet.
 - **Each gun is a turret of its own**, and the game aims one turret a frame, so many guns make every turret in the
   mission react a little slower. The page makes at most 9 guns on one building.
 - **Do it once per building.** A building that already has guns from the page is refused: start again from the files
@@ -532,7 +563,8 @@ What to know:
 
 `edit_gamez.py turret` does the same: `--shape circle|slits`, `--slit YAW,ARC,HEIGHT,OUT` (once per slit), `--at X,Y,Z`,
 `--weapon`, `--fire-rate`, `--fire-limits BURST,PAUSE`, `--detection-range`, `--firepoints 2`, `--marker-height M`. Its zip
-holds `turrets.txt`.
+holds `turrets.txt`. A laser tower's arm turns unless you add `--still-arm`; `edit_gamez.py arm lastower` is the edit for
+towers that are turrets already.
 How the guns are put together, and why that way: `docs/vehicles.md`, Turrets on a building.
 
 ### Making a new vehicle (a copy of one the game has)
