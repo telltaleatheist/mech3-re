@@ -2162,3 +2162,33 @@ node is set inside the step), and the step's own tests.
 
 Not covered: a fight (the APCs drive their routes with the player idle or held
 near), the other vehicle classes (BASIC, flying), PM.
+
+## A new vehicle (the weapons page, BT-290)
+
+`tools/weapon-patch/edit_vehicle.py` and `web/vehicle-edit.js` make a second vehicle from one the game has. A type is three
+things under one name, and the copy needs all three:
+
+- **`vehicle.zrd`'s entry** (reader.zbd): health, shown name, weapons, `motion_anim`. The type is the entity's name up to
+  the first `_` (`bulldog_01`), so a type's name has none, and the whole name has 20 bytes (0x0049fb90): 16 letters for the
+  type. The weapon's name is copied into 20 bytes (0x004af2a0).
+- **The model** (gamez.zbd): a node with no parent named as the type, on list 6; the constructor copies its tree for each
+  vehicle (0x004ac320, 0x004f9af0).
+- **The animations** (anim.zbd) whose node is that model: the destroy one, named as the type, and the moving one
+  (`motion_anim`). The copies go after the game's own, so every index a save holds stays (save.md).
+
+**The names of the wreck's parts.** Reading anim.zbd, 0x00509640 looks for each part under the animation's own node first,
+then in the whole world, the newest node first. Every vehicle's wreck has `destroyed`, `dbase` and `part01` to `part05`, and so
+have many buildings. The game's animations that name such a part without having it under their own node find it in the
+world: a copy at the end of the nodes is newer than all, and takes them over (6 animations in c4b, 8 in c2, 38 in c3, 2 in c4;
+none in c1 and t1). So the copy's are named `destroyed_<name>` and so on, in the model and in its two animations. Nothing in
+the exe asks for a vehicle's `destroyed` or `dbase` by name.
+
+**What hides the wreck.** The model file has `destroyed` shown, as `healthy` is. The destroy animation's reset sequence shows
+its item `healthy` and hides its item `destroyed`; the post-load pass (0x0050ae60) runs it on the type's model, and each
+vehicle is a copy of that model as it then stands. Killed, the animation does the reverse. `dbase` lies under `destroyed` and
+goes with it. So a renamed wreck starts hidden as long as the animation names it so, which `test_vehicle_bind.py` checks in the
+original's code.
+
+**Tests.** `test_vehicle_edit.py` (the two tools against each other, every world), `test_vehicle_page.py` (the page in Chrome),
+`test_vehicle_load.py` (`mission_c1m2_new_vehicle_headless`, `new_vehicle_takes_an_older_save_headless`),
+`test_vehicle_bind.py` (0x0050a0e0 and 0x0050ae60 in the emulator).

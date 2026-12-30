@@ -261,6 +261,8 @@ For each def i (offset `i * 0x13c`), with `prev_name` = 0 at the start:
 
 ### 0x509640 `anim_find_node(def ecx, name edx)` -> node or 0
 
+(What it means for a model added to a world: vehicles.md, A new vehicle.)
+
 In order, first hit wins:
 
 1. 0x5096d0(def+0x64 root, name): the node itself or any descendant by

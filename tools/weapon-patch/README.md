@@ -517,6 +517,37 @@ What to know:
 holds `turrets.txt`.
 How the guns are put together, and why that way: `docs/vehicles.md`, Turrets on a building.
 
+### Making a new vehicle (a copy of one the game has)
+
+The page copies the bulldog, harasser, striker, apc or ttruck under a new name, with its own health, shown name and
+weapon, so a mission can have both. No `unzbd` or `rezbd` is needed. Keep a copy of your `zbd` folder before you start.
+
+1. Under **Make a new vehicle**, drop `gamez.zbd` and `anim.zbd` from one world's folder (`zbd/c1`), and `reader.zbd` from
+   the `zbd` folder itself. If you changed them before, use your changed ones.
+2. Pick the vehicle to copy and type the new name: small letters and digits, 16 at most (`myrmidon`). The name players
+   see, the health and the weapon can stay empty: the copy then has a name made from the new one, and the original's
+   health and weapon. The weapons are the ones in your `reader.zbd`, your own added ones too.
+3. Press **Make this vehicle**. For another world, press **Make it in another world** and drop that world's `gamez.zbd`
+   and `anim.zbd`; use the same name.
+4. **Download the changed files** and unzip `new-vehicle.zip`: its `zbd` folder is laid out like the game's.
+
+What to know:
+
+- **The files belong together.** A new `gamez.zbd` without its `anim.zbd` and `reader.zbd`, or the other way round, gives a
+  vehicle that doesn't work or a mission that doesn't load.
+- **The wreck's parts get names of their own** (`destroyed_myrmidon`, `part01_myrmidon`, ...). Many of the game's animations
+  look for a part named `destroyed` or `part01` in the whole world and take the newest one, so a copy that kept those names
+  would have a building's explosion move the new vehicle's wreck. This is the trap in copying a vehicle by hand.
+- **A beam weapon** on a vehicle crashes the original game unless the weapon patch is 1.7.0 or later.
+- **Old saved games** still load, and what was destroyed in them stays destroyed: the new animations and nodes come after the
+  game's own, which keep their places. Checked in the rebuild, not in the original.
+- It refuses, changing nothing and saying why: a name that is taken, a mech's, or the start of a turret's; `mobilehq` and
+  `stealth` as the one to copy; a `gamez.zbd` and an `anim.zbd` of two worlds; a weapon that isn't in `weapons.zrd`.
+
+`edit_vehicle.py --gamez gamez.zip --anim anim.zbd --reader reader.zbd -o DIR bulldog myrmidon [--shown NAME] [--health N]
+[--weapon AC5]` does the same with `unzbd mw gamez`'s zip. The reasons, with the game's addresses: `docs/vehicles.md`, A new
+vehicle.
+
 ### Moving a mech's joints and firepoints (mechlib)
 
 For a mech replacement, the page can move a node in a mech's model: an elbow, a knee, a shoulder, a foot's pivot, the
@@ -874,6 +905,12 @@ As of 2026-11-05:
   for byte; the JSON the page makes of each of its 178 files is `unzbd`'s; four edits read back right through `unzbd`, and
   `rezbd` on the same edits of `unzbd`'s JSON gives the page's very bytes. 19 deliberate breaks were caught. Not yet run on
   a real game.
+- **A new vehicle (2026-12-29):** the page and `edit_vehicle.py` give the same files in all six worlds, five vehicles in
+  each, one of them a copy of a copy; everything the game had comes back byte for byte. In the rebuild, a myrmidon made from
+  a bulldog drives, fires and is destroyed in c1's mission 2, and an older save loads. The original's own code, in the
+  emulator, ties each copied animation to the copy and every one of the game's to what it had; with the parts' names kept,
+  it ties the game's to the copy in 4 worlds. It works on a `gamez.zbd` the page's turret step or an older mech3ax changed.
+  Not yet run on a real game.
 - **Not tested:** `unzbd` and `rezbd` here, as we haven't run them on this. On a real game, rows beyond the plain PPC, and whether its line clamps went in (they can't be seen directly).
 - **Not known:** whether a per-weapon array hides inside some object (the search only sees plain global arrays), and what caused the crash above.
 
@@ -894,6 +931,10 @@ As of 2026-11-05:
     python tools/weapon-patch/test_turret_edit.py [--game GAME --unzbd P --rezbd P] [--only-add]
     python tools/weapon-patch/test_gamez_page.py --game GAME --turrets
     python tools/weapon-patch/test_turret_load.py --game GAME --build BUILD
+    python tools/weapon-patch/test_vehicle_edit.py [--extra C1_GAMEZ]
+    python tools/weapon-patch/test_vehicle_page.py
+    python tools/weapon-patch/test_vehicle_load.py [--build BUILD] [--gamez C1_GAMEZ]
+    python tools/weapon-patch/test_vehicle_bind.py [--worlds c1,t1]
     python tools/weapon-patch/test_mech_check.py
     python tools/weapon-patch/test_stock_diff.py
 
