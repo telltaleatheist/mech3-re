@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -34,7 +35,7 @@ from original import STACK_TOP  # noqa: E402
 from unicorn import UC_HOOK_CODE, UC_PROT_EXEC, UC_PROT_READ, UC_PROT_WRITE, UcError  # noqa: E402
 from unicorn.x86_const import (UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_EBX, UC_X86_REG_ECX,  # noqa: E402
                                UC_X86_REG_EDI, UC_X86_REG_EDX, UC_X86_REG_EFLAGS, UC_X86_REG_EIP, UC_X86_REG_ESI,
-                               UC_X86_REG_ESP)
+                               UC_X86_REG_ESP, UC_X86_REG_FPTAG)
 
 pw, ROOT = t.pw, t.ROOT
 GAME_DIR = 'C:\\game\\'
@@ -81,7 +82,11 @@ class Proxied(t.Machine):
             self.prot[page] = RX
         self.before = cpu.read(TEXT[0], TEXT[1])
         self.load(dll)
-        # The critical-hit line, written last, is kept apart: check_crit and unchanged() check it and its range.
+        # The line of the vehicles' lasers, written last, is kept apart: check_beam and unchanged() check it and its ranges.
+        self.beam_log, cut = None, self.log.rfind(BEAM_PREFIX)
+        if cut >= 0 and self.log[cut - 2:cut] in (b'', b'\r\n'):
+            self.beam_log, self.log = self.log[cut:].removesuffix(b'\r\n'), self.log[:cut]
+        # So is the critical-hit line, written just before it: check_crit and unchanged() check it and its range.
         self.crit_log, cut = None, self.log.rfind(CRIT_PREFIX)
         if cut >= 0 and self.log[cut - 2:cut] in (b'', b'\r\n'):
             self.crit_log, self.log = self.log[cut:].removesuffix(b'\r\n'), self.log[:cut]
@@ -190,9 +195,9 @@ class Proxied(t.Machine):
         return self.cpu.read(TEXT[0], TEXT[1])
 
     def changed(self):
-        """Each changed code byte, outside the critical-hit range."""
+        """Each changed code byte, outside the two crash fixes' ranges and the skins' sites."""
         return [i + TEXT[0] for i, (x, y) in enumerate(zip(self.before, self.after())) if x != y
-                and i + TEXT[0] not in CRIT_REL and i + TEXT[0] not in SKIN_REL]
+                and i + TEXT[0] not in CRIT_REL and i + TEXT[0] not in BEAM_REL and i + TEXT[0] not in SKIN_REL]
 
     def skin_bytes(self):
         return {a: self.cpu.read(a, 1)[0] for a in sorted(SKIN_REL)}
@@ -205,6 +210,14 @@ class Proxied(t.Machine):
         old = self.before[CRIT_SITE - TEXT[0]:CRIT_SITE - TEXT[0] + CRIT_LEN]
         return 'off' if got == (CRIT_OFF_LINE, old) else repr((got[0], got[1].hex()))
 
+    def beam_state(self):
+        """The line and ranges of the vehicles' lasers: 'on', 'off', or what they hold."""
+        got = (self.beam_log, *(self.cpu.read(a, len(new)) for a, new in BEAM_NEW.items()))
+        if got == (BEAM_ON_LINE, *BEAM_NEW.values()):
+            return 'on'
+        old = [self.before[a - TEXT[0]:a - TEXT[0] + len(new)] for a, new in BEAM_NEW.items()]
+        return 'off' if got == (BEAM_OFF_LINE, *old) else repr((got[0], *(x.hex() for x in got[1:])))
+
     def text_perms(self):
         return {(s, e, p) for s, e, p in self.cpu.uc.mem_regions() if s < TEXT[0] + TEXT[1] and e >= TEXT[0]
                 and not (s == t.IMAGE_BASE and e < TEXT[0])}
@@ -213,9 +226,10 @@ class Proxied(t.Machine):
 def unchanged(m, what, want_log, turrets=False, crit=True):
     """No weapons added. turrets: the exe is one the stand-in knows, so the turret call is redirected all the same
     and the log has the turrets' line after the weapons'; else nothing changes and the log is one line. crit: the
-    critical-hit fix is in all the same; else it says no changes."""
+    critical-hit fix and the vehicles' lasers' are in all the same; else each says no changes."""
     out = t.fails(f'{what}: DllMain', m.main_result, 1)
     out += t.fails(f'{what}: the critical-hit fix', m.crit_state(), 'on' if crit else 'off')
+    out += t.fails(f"{what}: the vehicles' lasers' fix", m.beam_state(), 'on' if crit else 'off')
     changed = [a for a in m.changed() if not (turrets and a in TURRET_REL)]
     if changed:
         out.append(f'{what}: the exe changed at {changed[0]:#x}')
@@ -444,6 +458,10 @@ ANIM = 0x2a000010  # the destroy animation handed through, never read
 
 def f2u(x):
     return struct.unpack('<I', struct.pack('<f', x))[0]
+
+
+def u2f(x):
+    return struct.unpack('<f', struct.pack('<I', x))[0]
 
 
 def tree(m, value):
@@ -1635,11 +1653,135 @@ def check_crit(base_bytes, dll):
     return out
 
 
+# ---- the crash when a vehicle fires a laser (iforce2_proxy.c, vehicles' lasers; README, the crash fix) ----
+
+BEAM_NEW = {0x4b405f: bytes.fromhex('8b4e24885c240fe31080794900740ac705d4179a000000003f'),
+            0x4b43b1: bytes.fromhex('8b86940000008b8880000000e3538b11ff929c000000d81528905c00')}
+BEAM_REL = frozenset(a + i for a, new in BEAM_NEW.items() for i in range(len(new)))
+# Each byte past the ranges the new bytes rely on, and the 0.5.
+BEAM_SITES = (*range(0x4b3fcd, 0x4b3fcf), *range(0x4b4009, 0x4b400b), *range(0x4b402e, 0x4b4036),
+              *range(0x4b4078, 0x4b4080), *range(0x4b4084, 0x4b4087), *range(0x4b43cd, 0x4b43d4),
+              *range(0x4b4410, 0x4b441e), *range(0x4b4423, 0x4b442b), *range(0x5c9028, 0x5c902c))
+BEAM_PREFIX = pi.MARKER + b": vehicles' lasers: "
+BEAM_ON_LINE = BEAM_PREFIX + b"a vehicle's laser fires and recharges without a mech's part and heat (the crash fix)"
+BEAM_OFF_LINE = BEAM_PREFIX + b"no changes: the code differs from Mech3.exe 1.2's"
+BEAM_TRIGGER, BEAM_UPDATE, BEAM_START = 0x4b3fc0, 0x4b4230, 0x581230
+RANGE_SCALE = 0x9a17d4  # zWeapon's beam range scale, 0.5 under water
+
+
+def beam_run(m, op, mech=None, part=None, charge=10000, dt=1 / 30):
+    """The trigger or the update, whole, on a made-up Laser_Large. mech: its heat, or None for a vehicle; part:
+    whether it's under water, or None for none. What it leaves: al, the charge, whether it fires, its +0x14, the
+    beams started, the range scale and the x87's tags; or 'crashed'."""
+    cpu = m.cpu
+    cpu.u32(0x5f4c8c, m.new(0x80)), cpu.u32(0x60861c, m.new(0x80)), cpu.u32(0x608620, 0)  # no player's HUD
+    cpu.u32(RANGE_SCALE, f2u(1.0))
+    if not hasattr(m, 'beam_code'):
+        heat = m.new(0x10)
+        m.beam_code = SimpleNamespace(heat=heat, get_heat=cpu.code(b'\xd9\x05' + struct.pack('<I', heat) + b'\xc3'),  # fld [heat]; ret
+                                      event=cpu.code(b'\xc2\x08\x00'),  # ret 8
+                                      aim=cpu.code(b'\xb0\x01\xc2\x08\x00'))  # mov al,1; ret 8
+    code = m.beam_code
+    kind = m.new(0x100)
+    cpu.u32(kind + 0x98, f2u(10000 / 3))  # the weapon type's recharge a second
+    defn = m.new(0x200)
+    cpu.u32(defn + 0x14, f2u(10000.0)), cpu.u32(defn + 0x1f0, kind)
+    bin_ = m.new(0x20)
+    cpu.u32(bin_ + 4, charge), cpu.u32(bin_ + 8, 10000)
+    manager = m.new(0x100)
+    if mech is not None:
+        cpu.u32(code.heat, f2u(mech))
+        table = m.new(0x200)
+        cpu.u32(table + 0x9c, code.get_heat), cpu.u32(table + 0x168, code.event)
+        owner = m.new(0x700)
+        cpu.u32(owner, table), cpu.u32(manager + 0x80, owner)
+    table = m.new(0x80)
+    cpu.u32(table + 0x24, code.aim)
+    w = m.new(0xa4)
+    cpu.u32(w, table), cpu.u32(w + 0x2c, defn), cpu.u32(w + 0x58, bin_), cpu.u32(w + 0x94, manager)
+    cpu.u32(w + 0xa0, m.new(0x150)), cpu.u32(w + 0x14, 7)
+    if part is not None:
+        p = m.new(0x100)
+        cpu.write(p + 0x49, bytes([part]))
+        cpu.u32(w + 0x24, p)
+    started = []
+
+    def leave(uc, address, size, user):  # the beam's start, and the part's weapon-fired call (one argument)
+        esp = uc.reg_read(UC_X86_REG_ESP)
+        if address == BEAM_START:
+            started.append(uc.reg_read(UC_X86_REG_ECX) == m.r32(w + 0xa0))
+        uc.reg_write(UC_X86_REG_EIP, m.r32(esp))
+        uc.reg_write(UC_X86_REG_ESP, esp + (4 if address == BEAM_START else 8))
+    hooks = [cpu.uc.hook_add(UC_HOOK_CODE, leave, begin=a, end=a) for a in (BEAM_START, 0x461670)]
+    cpu.uc.reg_write(UC_X86_REG_FPTAG, 0xffff)  # the x87's stack empty; it must be after
+    try:
+        if op == 'trigger':
+            cpu.call(BEAM_TRIGGER, ecx=w)
+            al = cpu.uc.reg_read(UC_X86_REG_EAX) & 0xff
+        else:
+            cpu.call(BEAM_UPDATE, ecx=w, stack_args=(f2u(dt),))
+            al = None
+    except UcError:
+        return 'crashed'
+    finally:
+        for h in hooks:
+            cpu.uc.hook_del(h)
+    return (al, m.r32(bin_ + 4), cpu.read(w + 0x98, 1)[0], m.r32(w + 0x14), started, u2f(m.r32(RANGE_SCALE)),
+            cpu.uc.reg_read(UC_X86_REG_FPTAG))
+
+
+def check_beam(base_bytes, dll):
+    out = []
+    m = Proxied(base_bytes, dll, [PPC])
+    out += t.fails("the vehicles' lasers' fix", m.beam_state(), 'on')
+    out += protections(m, "the vehicles' lasers' fix")
+    plain = t.Machine(base_bytes)
+    out += t.fails('a cold mech and a hot one, a frame', [beam_run(plain, 'update', h, False, 0)[1::5] for h in (0.0, 2.0)],
+                   [(111, 0xffff), (55, 0xffff)])
+    # A mech, or a turret's part: as the original, dry and under water, at any heat and frame time.
+    for part in (False, True):
+        for charge in (10000, 9999, 0):
+            got, want = (beam_run(x, 'trigger', 0.0, part, charge) for x in (m, plain))
+            out += t.fails(f'a mech, under water {part}, charge {charge}', got, want)
+            fires = charge == 10000
+            out += t.fails('the same: fired, scale', (want[0], want[5]), (int(fires), 0.5 if fires and part else 1.0))
+    heats = (-1.0, 0.0, 0.25, 0.499, 0.5, 0.501, 0.75, 0.999, 1.0, 1.001, 3.0, float('nan'))
+    for heat in heats:
+        for dt in (1 / 30, 1 / 60, 1.0, 5.0):
+            for charge in (0, 4000, 9999, 10000):
+                got, want = (beam_run(x, 'update', heat, False, charge, dt) for x in (m, plain))
+                out += t.fails(f'a mech at heat {heat}, {dt:.3f} s, charge {charge}', got, want)
+    # A vehicle: the original crashes at the shot and at the recharge; fixed, it is a dry, cold mech's.
+    out += t.fails("the original, a vehicle's shot", beam_run(plain, 'trigger'), 'crashed')
+    plain = t.Machine(base_bytes)
+    out += t.fails("the original, a vehicle's recharge", beam_run(plain, 'update', charge=0), 'crashed')
+    plain = t.Machine(base_bytes)
+    got, want = beam_run(m, 'trigger'), beam_run(plain, 'trigger', 0.0, False)
+    out += t.fails("a vehicle's shot", got, (*want[:3], 7, *want[4:]))  # +0x14 is cleared for a mech alone (0x4b40d4)
+    out += t.fails("a vehicle's shot: a beam", got[4], [True])
+    out += t.fails("a vehicle's shot, not charged", beam_run(m, 'trigger', charge=9999), beam_run(plain, 'trigger', 0.0, False, 9999))
+    for dt in (1 / 30, 1 / 60, 1.0, 5.0):
+        for charge in (0, 4000, 9999, 10000):
+            out += t.fails(f"a vehicle's recharge, {dt:.3f} s, charge {charge}", beam_run(m, 'update', charge=charge, dt=dt),
+                           beam_run(plain, 'update', 0.0, False, charge, dt))
+    # Any one byte it relies on different: the ranges left alone, the rest as usual.
+    for site in (*sorted(BEAM_REL), *BEAM_SITES):
+        def edit(cpu, site=site):
+            cpu.write(site, bytes([cpu.read(site, 1)[0] ^ 1]))
+        e = Proxied(base_bytes, dll, [PPC], edit=edit)
+        what = f"vehicles' lasers site {site:#x} different"
+        out += t.fails(f'{what}: the fix', e.beam_state(), 'off')
+        out += t.fails(f'{what}: the critical-hit fix', e.crit_state(), 'on')
+        out += t.fails(f'{what}: the weapons', e.log.split(b'\r\n')[0], pi.MARKER + b': weapons in the lab: 38')
+    return out
+
+
 def suite(base_bytes, dll):
     out = check_exports(dll)
     out += check_skins(base_bytes, dll)
     out += check_settings(base_bytes, dll)
     out += check_crit(base_bytes, dll)
+    out += check_beam(base_bytes, dll)
     out += check_turrets(base_bytes, dll)
     out += check_ecm(base_bytes, dll)
     out += check_flyout(base_bytes, dll)
@@ -1804,14 +1946,29 @@ BREAKS = COUNT_BREAKS + [
     ('CRIT: the bytes unchecked', 'if (!crit_sites()) {', 'if (0) {'),
     ('CRIT: the last old byte unchecked', 'for (i = 0; i < CRIT_LEN; i++)\n    if (at8', 'for (i = 0; i + 1 < CRIT_LEN; i++)\n    if (at8'),
     ('CRIT: 1.0 unchecked', '    {0x5c8ff4, 4, {0x00, 0x00, 0x80, 0x3f}},', ''),
-    ('CRIT: the image unchecked', 'if ((ULONG_PTR)dos != IMAGE || dos->e_magic != IMAGE_DOS_SIGNATURE || (DWORD)dos->e_lfanew > 0x1000) return 0;\n  nt = (const IMAGE_NT_HEADERS32*)((const BYTE*)dos + dos->e_lfanew);\n  if (nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.SizeOfImage < CRIT_END - IMAGE) return 0;\n  for (i = 0; i < CRIT_LEN',
-     '(void)nt;\n  for (i = 0; i < CRIT_LEN'),
+    ('CRIT: the image unchecked', 'if (!image_covers(CRIT_END)) return 0;', ''),
     ('CRIT: the destroyed test left out', '0x80, 0x3f, 0x74, 0x72, 0x8b', '0x80, 0x3f, 0x90, 0x90, 0x8b'),
     ('CRIT: a destroyed weapon taken', '0x80, 0x3f, 0x74, 0x72, 0x8b', '0x80, 0x3f, 0x74, 0x2e, 0x8b'),
     ('CRIT: no node taken as a match', '0x85, 0xc0, 0x74, 0x68, 0x39', '0x85, 0xc0, 0x74, 0x05, 0x39'),
     ('CRIT: any part taken', '0x39, 0x58, 0x28, 0x75, 0x63}', '0x39, 0x58, 0x28, 0x90, 0x90}'),
     ('CRIT: the last byte not written', 'for (; i < CRIT_LEN; i++, n++)', 'for (; i + 1 < CRIT_LEN; i++, n++)'),
     ('CRIT: the line lost', 'log_line("critical hits: a destroyed weapon is passed over before its part is read (the crash fix)", 0, NULL);', ''),
+    ('BEAM left out', '  apply_beam();\n', '\n'),
+    ('BEAM: the bytes unchecked', 'if (!beam_sites()) {', 'if (0) {'),
+    ('BEAM: the image unchecked', 'if (!image_covers(BEAM_END)) return 0;', ''),
+    ('BEAM: the image\'s size unchecked', ' && nt->OptionalHeader.SizeOfImage >= end - IMAGE;', ' && end;'),
+    ('BEAM: the shot\'s old bytes unchecked', '!bytes_are(SHOT_SITE, SHOT_OLD, SHOT_LEN) || ', ''),
+    ('BEAM: the last old byte unchecked', 'bytes_are(HEAT_SITE, HEAT_OLD, HEAT_LEN)', 'bytes_are(HEAT_SITE, HEAT_OLD, HEAT_LEN - 1)'),
+    ('BEAM: 0.5 unchecked', '    {0x5c9028, 4, {0x00, 0x00, 0x00, 0x3f}},              // 0.5\n', ''),
+    ('BEAM: no part still read', '0x0f, 0xe3, 0x10, 0x80', '0x0f, 0x90, 0x90, 0x80'),
+    ('BEAM: every part dry', '0x49, 0x00,\n                                        0x74, 0x0a, 0xc7', '0x49, 0x00,\n                                        0xeb, 0x0a, 0xc7'),
+    ('BEAM: every part under water', '0x79, 0x49, 0x00,\n                                        0x74, 0x0a,', '0x79, 0x49, 0x00,\n                                        0x90, 0x90,'),
+    ('BEAM: no mech still called', '0xe3, 0x53, 0x8b, 0x11', '0x90, 0x90, 0x8b, 0x11'),
+    ('BEAM: no mech pops the x87', '0xe3, 0x53, 0x8b, 0x11', '0xe3, 0x51, 0x8b, 0x11'),
+    ('BEAM: the heat popped', '0xd8, 0x15, 0x28', '0xd8, 0x1d, 0x28'),
+    ('BEAM: the shot\'s last byte not written', 'at[n] = SHOT_SITE + i, value[n] = SHOT_NEW[i], sizes[n++] = 1;', 'at[n] = SHOT_SITE + i, value[n] = 0, sizes[n++] = 1;'),
+    ('BEAM: the last changed recharge bytes not written', 'for (i = 0; i < HEAT_LEN; i += 4, n++)', 'for (i = 0; i + 8 < HEAT_LEN; i += 4, n++)'),
+    ('BEAM: the line lost', 'log_line("vehicles\' lasers: a vehicle\'s laser fires and recharges without a mech\'s part and heat (the crash fix)", 0, NULL);', ''),
 ]
 
 

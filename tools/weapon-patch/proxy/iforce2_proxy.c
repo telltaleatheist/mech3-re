@@ -2,12 +2,12 @@
 // LIMITS / PITCH in aiTurrets.zrd, hides an ECM mech from its enemies' sensors beyond ECM_HIDE metres, reads a
 // decimal FLYOUT_HEALTH as a decimal, keeps a shooter's shots off its own shootable ones, and gives the AI, Instant
 // Action and the lobby more than 8 skins (all four in weapon-patch-settings.txt), and fixes the crash on a critical
-// hit after an arm with hand weapons is lost, leaving Mech3.exe untouched on disk. Its exports forward to the renamed
-// original (iforce2_proxy.def). See ../README.md.
+// hit after an arm with hand weapons is lost and the one when a vehicle fires a laser, leaving Mech3.exe untouched on
+// disk. Its exports forward to the renamed original (iforce2_proxy.def). See ../README.md.
 //
 // It runs before the game's entry point. Whatever goes wrong, it changes nothing, writes why to
 // weapon-patch.log beside it (a line each for the weapons, the turrets, ECM, FLYOUT_HEALTH, FLYOUT_IGNORE_OWN,
-// MORE_SKINS and critical hits), and lets the game run as it is: it never fails the load.
+// MORE_SKINS, critical hits and vehicles' lasers), and lets the game run as it is: it never fails the load.
 #include <windows.h>
 
 #define IMAGE 0x400000u
@@ -86,7 +86,7 @@ static char* put_num(char* p, DWORD v) {
   return p;
 }
 
-static char g_log[2048];
+static char g_log[4096];
 static DWORD g_log_len;
 
 // A line of this run's log, written by flush_log. Each part's text is short, so every line fits.
@@ -1099,13 +1099,18 @@ static const struct { DWORD at, n; BYTE bytes[12]; } CRIT_SITES[] = {
 };
 #define CRIT_SITE_COUNT (sizeof CRIT_SITES / sizeof CRIT_SITES[0])
 
-static int crit_sites(void) {
+// Whether an exe is at 0x400000 with everything below end in its image.
+static int image_covers(DWORD end) {
   const IMAGE_DOS_HEADER* dos = (const IMAGE_DOS_HEADER*)GetModuleHandleA(NULL);
   const IMAGE_NT_HEADERS32* nt;
-  DWORD i, j;
   if ((ULONG_PTR)dos != IMAGE || dos->e_magic != IMAGE_DOS_SIGNATURE || (DWORD)dos->e_lfanew > 0x1000) return 0;
   nt = (const IMAGE_NT_HEADERS32*)((const BYTE*)dos + dos->e_lfanew);
-  if (nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.SizeOfImage < CRIT_END - IMAGE) return 0;
+  return nt->Signature == IMAGE_NT_SIGNATURE && nt->OptionalHeader.SizeOfImage >= end - IMAGE;
+}
+
+static int crit_sites(void) {
+  DWORD i, j;
+  if (!image_covers(CRIT_END)) return 0;
   for (i = 0; i < CRIT_LEN; i++)
     if (at8(CRIT_SITE + i) != CRIT_OLD[i]) return 0;
   for (i = 0; i < CRIT_SITE_COUNT; i++)
@@ -1132,6 +1137,88 @@ static void apply_crit(void) {
   log_line("critical hits: a destroyed weapon is passed over before its part is read (the crash fix)", 0, NULL);
 }
 
+// ---- the crash when a vehicle fires a beam weapon: BeamWeapon's trigger 0x4b3fc0 and update 0x4b4230, always on ----
+
+// Both take the shooter for a mech: the trigger reads its part's +0x49 (in water), the recharge calls its mech's
+// vt+0x9c (the heat), each through null for a vehicle (weapon +0x24, manager +0x80). The new bytes test for null first:
+// no part, not in water; no mech, on at 0x4b4412, where the exe recharges a mech at or below half heat.
+#define BEAM_END 0x5c902cu  // past the last byte it checks
+
+#define SHOT_SITE 0x4b405fu
+#define SHOT_LEN 25u
+static const BYTE SHOT_OLD[SHOT_LEN] = {0x8b, 0x56, 0x24, 0xc6, 0x44, 0x24, 0x0f, 0x01, 0x8a, 0x42, 0x49, 0x84, 0xc0,
+                                        0x74, 0x0a, 0xc7, 0x05, 0xd4, 0x17, 0x9a, 0x00, 0x00, 0x00, 0x00, 0x3f};
+// mov ecx,[esi+0x24]; mov [esp+0xf],bl (1 here); jecxz 0x4b4078; cmp byte [ecx+0x49],0; je 0x4b4078;
+// mov dword [0x9a17d4],0.5
+static const BYTE SHOT_NEW[SHOT_LEN] = {0x8b, 0x4e, 0x24, 0x88, 0x5c, 0x24, 0x0f, 0xe3, 0x10, 0x80, 0x79, 0x49, 0x00,
+                                        0x74, 0x0a, 0xc7, 0x05, 0xd4, 0x17, 0x9a, 0x00, 0x00, 0x00, 0x00, 0x3f};
+
+#define HEAT_SITE 0x4b43b1u
+#define HEAT_LEN 28u
+static const BYTE HEAT_OLD[HEAT_LEN] = {0x8b, 0x86, 0x94, 0x00, 0x00, 0x00, 0x8b, 0x88, 0x80, 0x00,
+                                        0x00, 0x00, 0x8b, 0x11, 0xff, 0x92, 0x9c, 0x00, 0x00, 0x00,
+                                        0xd9, 0xc0, 0xd8, 0x1d, 0x28, 0x90, 0x5c, 0x00};
+// mov eax,[esi+0x94]; mov ecx,[eax+0x80]; jecxz 0x4b4412; mov edx,[ecx]; call [edx+0x9c]; fcom [0x5c9028]
+// (for fld st(0); fcomp [0x5c9028])
+static const BYTE HEAT_NEW[HEAT_LEN] = {0x8b, 0x86, 0x94, 0x00, 0x00, 0x00, 0x8b, 0x88, 0x80, 0x00,
+                                        0x00, 0x00, 0xe3, 0x53, 0x8b, 0x11, 0xff, 0x92, 0x9c, 0x00,
+                                        0x00, 0x00, 0xd8, 0x15, 0x28, 0x90, 0x5c, 0x00};
+
+// The code around them the new bytes rely on, as Mech3.exe 1.2 has it.
+static const struct { DWORD at, n; BYTE bytes[20]; } BEAM_SITES[] = {
+    {0x4b3fcd, 2, {0xb3, 0x01}},                          // the trigger: mov bl,1
+    {0x4b4009, 2, {0x32, 0xdb}},                          // xor bl,bl when not charged
+    {0x4b402e, 8, {0x84, 0xdb, 0x0f, 0x84, 0xfd, 0x00, 0x00, 0x00}},  // test bl,bl; je the end
+    {0x4b4078, 8, {0x8b, 0x4e, 0x58, 0xba, 0x01, 0x00, 0x00, 0x00}},  // mov ecx,[esi+0x58]; mov edx,1
+    {0x4b4084, 3, {0x8b, 0x41, 0x04}},                    // mov eax,[ecx+4]
+    {0x4b43cd, 7, {0xdf, 0xe0, 0xf6, 0xc4, 0x41, 0x75, 0x3c}},        // fnstsw ax; test ah,0x41; jne 0x4b4410
+    // fstp st(0); fld [esp+0x14] (the frame's time); fld [ebx+0x98]; fmul st,st(1)
+    {0x4b4410, 14, {0xdd, 0xd8, 0xd9, 0x44, 0x24, 0x14, 0xd9, 0x83, 0x98, 0x00, 0x00, 0x00, 0xd8, 0xc9}},
+    {0x4b4423, 8, {0x8b, 0x4e, 0x58, 0xdd, 0xd8, 0x8b, 0x51, 0x04}},  // mov ecx,[esi+0x58]; fstp st(0); mov edx,[ecx+4]
+    {0x5c9028, 4, {0x00, 0x00, 0x00, 0x3f}},              // 0.5
+};
+#define BEAM_SITE_COUNT (sizeof BEAM_SITES / sizeof BEAM_SITES[0])
+
+static int bytes_are(DWORD at, const BYTE* bytes, DWORD n) {
+  DWORD i;
+  for (i = 0; i < n; i++)
+    if (at8(at + i) != bytes[i]) return 0;
+  return 1;
+}
+
+static int beam_sites(void) {
+  DWORD i;
+  if (!image_covers(BEAM_END)) return 0;
+  if (!bytes_are(SHOT_SITE, SHOT_OLD, SHOT_LEN) || !bytes_are(HEAT_SITE, HEAT_OLD, HEAT_LEN)) return 0;
+  for (i = 0; i < BEAM_SITE_COUNT; i++)
+    if (!bytes_are(BEAM_SITES[i].at, BEAM_SITES[i].bytes, BEAM_SITES[i].n)) return 0;
+  return 1;
+}
+
+// SHOT_NEW's six dwords and a byte, HEAT_NEW's seven dwords: fewer than write_sites's SITES.
+#define BEAM_WRITES 14u
+_Static_assert(BEAM_WRITES <= SITES, "write_sites keeps SITES old values");
+
+static void apply_beam(void) {
+  DWORD at[BEAM_WRITES], value[BEAM_WRITES], i, n = 0;
+  BYTE sizes[BEAM_WRITES];
+  if (!beam_sites()) {
+    log_line("vehicles' lasers: no changes: the code differs from Mech3.exe 1.2's", 0, NULL);
+    return;
+  }
+  for (i = 0; i + 4 <= SHOT_LEN; i += 4, n++)
+    at[n] = SHOT_SITE + i, value[n] = *(const DWORD UNALIGNED*)(SHOT_NEW + i), sizes[n] = 4;
+  at[n] = SHOT_SITE + i, value[n] = SHOT_NEW[i], sizes[n++] = 1;
+  for (i = 0; i < HEAT_LEN; i += 4, n++)
+    at[n] = HEAT_SITE + i, value[n] = *(const DWORD UNALIGNED*)(HEAT_NEW + i), sizes[n] = 4;
+  if (!write_sites(at, value, sizes, n)) {
+    log_line("vehicles' lasers: no changes: can't change the exe's page protection", 0, NULL);
+    return;
+  }
+  FlushInstructionCache(GetCurrentProcess(), NULL, 0);
+  log_line("vehicles' lasers: a vehicle's laser fires and recharges without a mech's part and heat (the crash fix)", 0, NULL);
+}
+
 static void apply(void) {
   Settings st;
   if (known_exe()) {
@@ -1146,6 +1233,7 @@ static void apply(void) {
     log_line("no changes: not an exe it knows (each patch site differs from Mech3.exe 1.2's)", 0, NULL);
   }
   apply_crit();
+  apply_beam();
 }
 
 BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
