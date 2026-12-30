@@ -27,6 +27,7 @@ Made with AI assistance, by Claude.
 | A decimal `FLYOUT_HEALTH` (`FLYOUT_HEALTH_DECIMALS`) | read | read as a whole number, as the original |
 | More than 8 skins for the AI, Instant Action and the lobby (`MORE_SKINS`) | read | 8, as the original |
 | The crash on a critical hit after an arm with hand weapons is lost | fixed | as in the original |
+| The crash when a vehicle armed with a laser (a mod's `vehicle.zrd`) fires | fixed | as in the original |
 
 Use the stand-in unless you have a reason not to. Use the patched copy if your antivirus objects, or you want one file
 you can start beside the original.
@@ -49,8 +50,8 @@ start: restore it (below) or take it out of quarantine.
 
 **If the game says `IFORCE2o.dll` was not found,** the stand-in is in the game folder without the original beside it. Put the original `IFORCE2.dll` back, 61,440 bytes, then run `install.cmd`.
 
-To change your rows, edit `weapon-rows.txt` in the game folder with any text editor. Each time the game starts, the stand-in writes seven lines to `weapon-patch.log` beside it: how many weapons it added or why it added none, such as
-`weapon-rows.txt line 3: family is not 0..14`, then whether it reads the turrets' `PITCH`, then whether `ECM_HIDE` is on, then whether `FLYOUT_HEALTH_DECIMALS` is, then whether `FLYOUT_IGNORE_OWN` is, then whether `MORE_SKINS` is, then whether the critical-hit crash fix is in.
+To change your rows, edit `weapon-rows.txt` in the game folder with any text editor. Each time the game starts, the stand-in writes eight lines to `weapon-patch.log` beside it: how many weapons it added or why it added none, such as
+`weapon-rows.txt line 3: family is not 0..14`, then whether it reads the turrets' `PITCH`, then whether `ECM_HIDE` is on, then whether `FLYOUT_HEALTH_DECIMALS` is, then whether `FLYOUT_IGNORE_OWN` is, then whether `MORE_SKINS` is, then whether the critical-hit crash fix is in, then whether the one for vehicles' lasers is.
 
 **A line in `weapon-patch-settings.txt` it doesn't know** (a setting from a newer version, or a misspelled one; the
 names are in capitals) is skipped, and the log says so before the `ECM_HIDE` line, with its line number:
@@ -241,6 +242,25 @@ mov eax,[eax+8]; test eax,eax; je 0x4b0fe0; cmp [eax+0x28],ebx; jne 0x4b0fe0`. I
 code is as in the original. The exe's self-check (0x4854c0) covers only the mech roster and structure tables, not
 this code. Not covered: a weapon not yet destroyed on a hand whose arm is gone, which happens only if a mech's file
 lists a hand weapon under a part other than its arm or hand (no stock mech does). The patched copy doesn't have it.
+
+### The crash when a vehicle fires a laser (always on)
+
+No vehicle of the game carries a laser, but a mod can give it one in `vehicle.zrd`, such as a Bulldog with a
+`Laser_Large`. The original then crashes with an access violation, at `Mech3.exe+0xb4067` when it fires or at
+`Mech3.exe+0xb43bd` when it recharges: the laser code takes the shooter for a mech. A PPC or an autocannon on a vehicle
+works in the original.
+
+From v1.7.0 the stand-in fixes it, always, with no setting: a vehicle's laser fires as if it is not under water and
+recharges as a cool mech's does. Mechs' and turrets' lasers are unchanged, and it changes nothing on disk.
+
+How: the shot (0x4b3fc0) reads its part's in-water byte (weapon +0x24, then +0x49), and the recharge (0x4b4230) calls
+its mech's heat (the manager's +0x80, then vt+0x9c). A vehicle has neither, so both pointers are 0. The stand-in replaces
+the 25 bytes from 0x4b405f with `mov ecx,[esi+0x24]; mov [esp+0xf],bl; jecxz 0x4b4078; cmp byte [ecx+0x49],0;
+je 0x4b4078; mov dword [0x9a17d4],0x3f000000` (bl is 1 there), and the 28 from 0x4b43b1 with `mov eax,[esi+0x94];
+mov ecx,[eax+0x80]; jecxz 0x4b4412; mov edx,[ecx]; call [edx+0x9c]; fcom dword [0x5c9028]`, 0x4b4412 being where the
+original goes on for a mech at or below half heat. As with the critical hits' fix, it does so on any exe at 0x400000
+whose bytes there, and the code they lead to, are as 1.2 has them; otherwise its log says so and the code is as in the
+original. The patched copy doesn't have it.
 
 ### Building it yourself
 
@@ -809,6 +829,13 @@ As of 2026-11-05:
   code as in the original, with the weapons still added; on an exe whose weapon table differs the fix is in all the
   same; on a small image, an exe loaded elsewhere and Pirate's Moon's, it is not. 12 deliberate breaks were all caught,
   the four that change the new bytes by the loop runs too. Not yet run on a real game.
+- **The vehicles' laser crash fix (2026-12-29), in the emulator with the built DLL:** the 53 bytes at 0x4b405f and
+  0x4b43b1 become the new ones, nothing else in the exe changes, and the code pages go back to read-and-execute. The
+  whole shot and recharge, run on a made-up laser: a mech's leave the same charge, flags, range and x87 stack as the
+  unpatched exe's, dry and under water, at 12 heats and 4 frame times; a vehicle's crash the unpatched exe, and with
+  the fix they are a dry, cold mech's. Any one of the 53 bytes, or of those it relies on past them, that differs leaves
+  the code as in the original, with the weapons and the critical hits' fix still in. 16 deliberate breaks were all
+  caught. Not yet run on a real game.
 - **The settings file's lines (2026-12-20, 1.6.1), in the emulator with the built DLL:** a modder's real file
   (the ECM notes, then `ECM_HIDE 400`, `FLYOUT_HEALTH_DECIMALS`, `FLYOUT_IGNORE_OWN` and `MORE_SKINS 20`) turned
   every setting off with 1.5.0's released DLL (its log: line 13 is not a setting it knows), and keeps all four on
