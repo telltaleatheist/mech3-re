@@ -2189,6 +2189,27 @@ vehicle is a copy of that model as it then stands. Killed, the animation does th
 goes with it. So a renamed wreck starts hidden as long as the animation names it so, which `test_vehicle_bind.py` checks in the
 original's code.
 
+**In a mission.** The page writes the lines for a mission's aiv.zrd, not the file: a copy of a chosen vehicle's record under
+the first free `<type>_NN`, its net (the first number), team and settings kept. Three things change:
+
+- *Its place:* the nearest node of that net 30 m or more from every other entity's place. All of the game's own vehicles
+  start on a node of their net.
+- *`pilot`:* the shown name as text (localize gives back what isn't a message's name).
+- *`vlist`:* left out. Its triggers set the mission's valves (ai.md 17.5), some of them "this one is down"
+  (`ttruck_01_down` in c3's mission 4).
+
+*Why only the lines* (measured in the rebuild, 4,000 frames a mission with the player brought near, against the mission as it
+ships). Several vehicles on one net is the game's own way (c1's mission 2: bulldog_01 and _02 on net 4), but a place that
+always works wasn't found:
+
+- 25 m ahead on the route: a vehicle drives to its nearest node first, so the new one turned back and met its neighbor
+  head-on; c1's mission 1, beside apc_02, that one then stayed about one spot for the whole run.
+- 18 m behind: the contacts' push (ai.md 17.4) can move two that drive side by side away from the route, each keeping the
+  other off it. c1's mission 1, apc_01 and the new one drove 1,660 m in a straight line away from their route.
+- On a free node 30 m away: none left the route, and most routes ran as they ship, but on 4 of the 18 tried one held
+  another up. In c1's mission 1 ttruck_01 stood still for 3,088 frames; as the mission ships, for 336.
+
 **Tests.** `test_vehicle_edit.py` (the two tools against each other, every world), `test_vehicle_page.py` (the page in Chrome),
 `test_vehicle_load.py` (`mission_c1m2_new_vehicle_headless`, `new_vehicle_takes_an_older_save_headless`),
-`test_vehicle_bind.py` (0x0050a0e0 and 0x0050ae60 in the emulator).
+`test_vehicle_bind.py` (0x0050a0e0 and 0x0050ae60 in the emulator), `test_vehicle_mission.py` (the lines for a
+mission, from every vehicle of every mission).

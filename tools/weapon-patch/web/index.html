@@ -70,7 +70,8 @@
   </details>
   <h2 class="display" id="vehicle">Make a new vehicle (a copy of one the game has)</h2>
   <p>Copy the bulldog, harasser, striker, apc or ttruck under a name of your own, with its own health and weapon. The game's own
-    vehicle stays as it is, so a mission can have both. You don't need <code>unzbd</code> or <code>rezbd</code>.</p>
+    vehicle stays as it is, so a mission can have both. Making it doesn't take <code>unzbd</code> or
+    <code>rezbd</code>; putting it in a mission does.</p>
   <div id="vehicle-edit"><p>This tool needs JavaScript.</p></div>
   <details class="ge-how">
     <summary>How to make one, step by step</summary>
@@ -88,7 +89,21 @@
       <li>Press <strong>Download the changed files</strong> and unzip <code>new-vehicle.zip</code>. Its <code>zbd</code> folder is laid out like the
         game's: copy each file over the game's file of the same name, in the same place.</li>
     </ol>
-<!--MISSION-->
+    <p><strong>Put it in a mission.</strong> A new vehicle is in the game only when a mission names it. That part you do by hand, and the page
+      writes the lines for you:</p>
+    <ol>
+      <li>After you make the vehicle, drop the mission's file on the page. <code>readerm1.zbd</code> in the world's folder is mission 1 of that
+        world, <code>readerm2.zbd</code> mission 2, and so on.</li>
+      <li>Pick the vehicle whose route and orders the new one takes. Pick one that fights, not a truck on its way somewhere.</li>
+      <li>Unpack the same file with <code>unzbd</code>, and open its <code>aiv.zrd.json</code> (<code>aiv.json</code> in some versions).</li>
+      <li>Go to the end. The last three lines are closing brackets, <code>]</code>, each further to the left. Type a comma after the first
+        of the three, and paste the page's lines right below it.</li>
+      <li>Pack it again with <code>rezbd</code> and put it back in the world's folder.</li>
+    </ol>
+    <p>The name in the lines must stay the vehicle's name, <code>_</code> and a number: <code>myrmidon_01</code>. If you move it, keep it
+      on its route and at least 30 meters from every other vehicle. Closer together, two can push each other off the route and not come
+      back. Then play the mission through: more vehicles on one route can hold each other up. The mission's goals don't wait for the new
+      one.</p>
     <p><strong>Always use the files together.</strong> The new <code>gamez.zbd</code> and <code>anim.zbd</code> of a world
       belong to each other and to the new <code>reader.zbd</code>. With only one of them the vehicle doesn't work, or the mission
       doesn't load.</p>

@@ -378,10 +378,90 @@
       'later is installed. Our rebuild doesn\'t need the patch.';
   }
 
+  // ---- a mission's vehicles ----
+
+  var ROOM = 30;  // meters between a new vehicle and every other one: nearer, they push each other's way aside (ai.md 17.4)
+  var ENTITY_MAX = 19;  // aiv.zrd's names: 20 bytes (0x0049fb90)
+
+  // { archive, tree, records: [[name, record]] } of a world's readerm<n>.zbd.
+  function openMission(b) {
+    var archive, tree = null, records = [];
+    try {
+      archive = R.readArchive(b);
+      archive.entries.forEach(function (e) { if (!tree && e.name.toLowerCase() === 'aiv.zrd') tree = R.readZrd(e.data); });
+    } catch (e) { throw new EditError('This mission file can\'t be read: ' + e.message); }
+    if (!tree) {
+      throw new EditError('This file has no aiv.zrd, the list of a mission\'s vehicles. The missions are the readerm1.zbd, ' +
+        'readerm2.zbd, ... in the world\'s folder.');
+    }
+    var k = pairs(tree);
+    for (var i = 0; i < k.length - 1; i += 2) if (isStr(k[i]) && isList(k[i + 1])) records.push([k[i].s, k[i + 1]]);
+    return { archive: archive, tree: tree, records: records };
+  }
+
+  function placeOf(v) {  // a list of three numbers, or null
+    return isList(v) && v.items.length === 3 && v.items.every(function (x) { return x.t === R.INT || x.t === R.FLOAT; }) ?
+      v.items.map(function (x) { return x.v; }) : null;
+  }
+
+  // The names of the mission's vehicles of vehicle.zrd that drive a route: bulldog_01, ...
+  function missionVehicles(mission, reader) {
+    var types = pairs(reader.trees['vehicle.zrd']).filter(function (x, i) { return i % 2 === 0 && isStr(x) && !own(SPECIAL, x.s); })
+      .map(function (x) { return x.s; });
+    return mission.records.filter(function (r) {
+      var v = r[1].items;
+      return has(types, r[0].split('_')[0]) && v.length > 1 && v[0].t === R.INT && placeOf(v[1]);
+    }).map(function (r) { return r[0]; });
+  }
+
+  function flat(a, b) { return Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[2] - b[2]) * (a[2] - b[2])); }
+
+  // The nodes with a place of the route a record drives (its first number's net), in the file's order: their places.
+  function routeNodes(mission, record) {
+    var n = record.items[0].v, f = 'net_' + (n < 10 ? '0' : '') + n + '.zrd', out = [];
+    var file = mission.archive.entries.filter(function (e) { return e.name.toLowerCase() === f; })[0];
+    var k = file ? pairs(R.readZrd(file.data)) : [];
+    for (var i = 0; i < k.length - 1; i++) {
+      var v = isList(k[i + 1]) ? k[i + 1].items : [], p = v.length > 2 ? placeOf(v[1]) : null;
+      if (isStr(k[i]) && /^node_[0-9]+$/.test(k[i].s) && p) out.push(p);
+    }
+    return out;
+  }
+
+  // The record of one more vehicle, of the type `name`, for a mission's aiv.zrd: a copy of the record `beside` on a free
+  // node of the same route, with no signals of its own. { name, paste, text }.
+  function missionEntry(missionBytes, readerBytes, name, beside) {
+    var m = openMission(missionBytes), reader = openReader(readerBytes), entry = valueOf(pairs(reader.trees['vehicle.zrd']), name);
+    if (!isList(entry) || !settingsOf(entry)) throw new EditError('This reader.zbd has no vehicle named "' + name + '". Make it first.');
+    if (!has(missionVehicles(m, reader), beside)) {
+      throw new EditError('This mission has no vehicle named "' + beside + '" to put it near.');
+    }
+    var names = m.records.map(function (r) { return r[0]; }), n = 1, called;
+    do called = name + '_' + (n < 10 ? '0' : '') + n++; while (has(names, called));
+    if (called.length > ENTITY_MAX) throw new EditError('"' + called + '" is longer than the game has room for.');
+    var record = clone(m.records.filter(function (r) { return r[0] === beside; })[0][1]);
+    // On a node of the route, as each of the game's own starts, the nearest one free (docs/vehicles.md, In a mission).
+    var at = placeOf(record.items[1]), best = null;
+    var others = m.records.map(function (r) { return r[1].items.length > 1 ? placeOf(r[1].items[1]) : null; }).filter(Boolean);
+    routeNodes(m, record).forEach(function (p) {
+      var far = flat(p, at);
+      if (others.every(function (q) { return flat(p, q) >= ROOM; }) && (!best || far < best.far)) best = { far: far, at: p };
+    });
+    if (!best) throw new EditError('The route of ' + beside + ' has no free place on it. Pick another vehicle.');
+    record.items[1] = list(best.at.map(flt));
+    // Its triggers (vlist) set the mission's signals, some of them "this one is down": the copy sets none.
+    for (var i = 0; i < record.items.length;) if (isStr(record.items[i], 'vlist')) record.items.splice(i, 2); else i++;
+    var shown = settingsOf(entry).shown, pilot = valueOf(record.items, 'pilot');
+    if (shown && isList(pilot) && pilot.items.length) pilot.items[0] = str(shown.s);
+    return { name: called, paste: JSON.stringify(called) + ',\n' + R.zrdJson(record),
+             text: called + ', ' + Math.floor(best.far + 0.5) + ' m from ' + beside + ', on the same route.' };
+  }
+
   function plain(x) { return String(Number(x.toPrecision(6))); }  // a 32-bit number, short: 30, 12.5
 
   var api = { readAnim: readAnim, writeAnim: writeAnim, textAt: textAt, openReader: openReader, weaponList: weaponList,
-              vehicleTypes: vehicleTypes, makeVehicle: makeVehicle, NAME_MAX: NAME_MAX };
+              vehicleTypes: vehicleTypes, makeVehicle: makeVehicle, NAME_MAX: NAME_MAX, openMission: openMission,
+              missionVehicles: missionVehicles, missionEntry: missionEntry };
   if (node) { module.exports = api; return; }
   root.VehicleEdit = api;
   if (typeof document === 'undefined' || !G.page) return;
@@ -400,8 +480,12 @@
     return null;
   }
 
+  function isMission(b) {
+    try { return R.readArchive(b).entries.some(function (e) { return e.name.toLowerCase() === 'aiv.zrd'; }); } catch (e) { return false; }
+  }
+
   function start(box) {
-    var have = {}, world = null, known = null, folder = '', made = {}, said = '', busy = false, texts = [], keep = {}, last = null;
+    var have = {}, world = null, known = null, folder = '', made = {}, said = '', busy = false, texts = [], keep = {}, last = null, mission = null;
     box.classList.add('wcheck');
     box.textContent = '';
     var input = el('input');
@@ -450,6 +534,12 @@
           have.gamez = true;
         });
       }
+      if (kind === 'reader' && isMission(bytes)) {
+        if (!last) throw new Error('that\'s a mission. Make the vehicle first; then you can put it in one.');
+        openMission(bytes);
+        mission = { name: name, bytes: bytes };
+        return;
+      }
       if (kind === 'reader' && texts.length) {  // the game's own again would drop what was made
         throw new Error('the page already has your changed reader.zbd and goes on with that one.');
       }
@@ -459,7 +549,7 @@
 
     function reset(all) {
       delete have.gamez; delete have.anim;
-      world = null; known = null; folder = ''; last = null; said = '';
+      world = null; known = null; folder = ''; last = null; mission = null; said = '';
       if (all) { have = {}; made = {}; texts = []; keep = {}; }
       render();
     }
@@ -559,7 +649,8 @@
         have.reader = r.reader;
         // Its settings are in reader.zbd now: the next world keeps them, and another vehicle starts empty.
         keep = { source: keep.source, name: keep.name };
-        last = { folder: folder, name: r.type };
+        last = { folder: folder, name: r.type, source: keep.source };
+        mission = null;
         texts.push(r.text);
         made['zbd/' + folder + '/gamez.zbd'] = world;
         made['zbd/' + folder + '/anim.zbd'] = r.anim;
@@ -595,8 +686,46 @@
       }));
       if (have.gamez) bar.appendChild(button('Make it in another world', function () { reset(false); }));
       bar.appendChild(button('Start over', function () { reset(true); }));
+      if (last) missionStep(out);
       out.appendChild(bar);
       out.appendChild(note);
+    }
+
+    // The lines that put the last vehicle made in one of its world's missions, to paste in its aiv.zrd.json.
+    function missionStep(out) {
+      var f = el('div', 'ge-form ve-mission'), at = 'zbd\\' + last.folder;
+      out.appendChild(f);
+      f.appendChild(el('p', 'wc-p', 'To see ' + last.name + ' in the game, a mission has to name it. Give the page the mission\'s file and it writes ' +
+        'the lines to paste. It doesn\'t change the mission itself.'));
+      var pick = el('input');
+      pick.type = 'file'; pick.accept = '.zbd';
+      row(f, 'The mission\'s file', pick, 've-mission', 'readerm1.zbd is mission 1 of ' + last.folder + ', readerm2.zbd mission 2, and so on. ' +
+        'Take it from the ' + at + ' folder. Dropping it on the box above works too.');
+      pick.className = '';
+      pick.addEventListener('change', function () { take(Array.prototype.slice.call(pick.files)); });
+      if (!mission) return;
+      var spots = missionVehicles(openMission(mission.bytes), openReader(have.reader));
+      if (!spots.length) {
+        f.appendChild(el('p', 'wc-hint', mission.name + ' has no vehicle whose route and orders it could take. Try another mission.'));
+        return;
+      }
+      var beside = row(f, 'Take the route and orders of', el('select'), 've-beside', 'Pick one that fights, not a truck on its way somewhere: a mission can depend ' +
+        'on its trucks arriving, and another one on their road can hold them up.');
+      spots.forEach(function (n) { option(beside, n, n); });
+      beside.value = spots.filter(function (n) { return n.split('_')[0] === last.source; })[0] || spots[0];
+      var said = f.appendChild(el('p', 'wc-p', '')), lines = f.appendChild(el('textarea', 'wc-paste'));
+      f.appendChild(el('p', 'wc-hint', 'The last three lines of ' + mission.name + '\'s aiv.zrd.json (aiv.json in some versions) are ' +
+        'closing brackets. Type a comma after the first of the three, and paste this right below it.'));
+      lines.readOnly = true; lines.rows = 10; lines.id = 've-paste';
+      function show() {
+        try {
+          var r = missionEntry(mission.bytes, have.reader, last.name, beside.value);
+          said.textContent = r.text;
+          lines.value = r.paste;
+        } catch (e) { said.textContent = e.message || String(e); lines.value = ''; }
+      }
+      beside.addEventListener('change', show);
+      show();
     }
 
     render();

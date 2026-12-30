@@ -1,5 +1,6 @@
 """MechWarrior 3's reader.zbd (the archive of .zrd files) and the .zrd files in it, read and written: web/reader-zbd.js
 in Python, held to it by test_vehicle_edit.py. An unchanged file goes back byte for byte."""
+import json
 import struct
 
 ENTRY = 148  # a table entry: start, length, name (64), flags, comment (64), file time (8)
@@ -88,3 +89,13 @@ def write_zrd(v):
     if t == STRING:
         return struct.pack('<II', STRING, len(x)) + x.encode('ascii')
     return struct.pack('<II', LIST, len(x) + 1) + b''.join(write_zrd(i) for i in x)
+
+
+def zrd_json(v, ind=''):
+    """The JSON text unzbd writes for a .zrd's value."""
+    if v[0] != LIST:
+        return json.dumps(v[1])
+    if not v[1]:
+        return 'null'
+    inner = ind + '  '
+    return '[\n' + ',\n'.join(inner + zrd_json(x, inner) for x in v[1]) + '\n' + ind + ']'

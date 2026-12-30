@@ -3,7 +3,9 @@
 vehicle.zrd, under a new name with its own health, shown name and weapon.
 
     edit_vehicle.py --gamez gamez.zip --anim anim.zbd --reader reader.zbd -o DIR bulldog myrmidon
-                    [--shown Myrmidon] [--health 40] [--weapon AC5]
+                    [--shown Myrmidon] [--health 40] [--weapon AC5] [--mission readerm2.zbd --beside bulldog_01]
+
+--mission prints the lines that put it in a mission, to paste in the mission's aiv.zrd.json.
 
 gamez.zip is unzbd's zip of the world's gamez.zbd; anim.zbd is that world's, reader.zbd the one in the game's zbd
 folder itself. DIR gets gamez.zip (for rezbd), anim.zbd, reader.zbd and what-was-changed.txt. For another world, run it
@@ -16,6 +18,7 @@ Standard library only.
 """
 import argparse
 import copy
+import json
 import math
 import re
 import struct
@@ -382,10 +385,103 @@ def make_vehicle(world, known, anim, reader_bytes, source, name, shown=None, hea
             'beam': beam, 'type': name, 'map': r['map']}
 
 
+# ---- a mission's vehicles ----
+
+ROOM = 30.0  # meters between a new vehicle and every other one: nearer, they push each other's way aside (ai.md 17.4)
+ENTITY_MAX = 19  # aiv.zrd's names: 20 bytes (0x0049fb90)
+
+
+def open_mission(b):
+    """{'archive', 'tree', 'records': [[name, record]]} of a world's readerm<n>.zbd."""
+    try:
+        a = rz.read_archive(b)
+        got = [e for e in a['entries'] if e['name'].lower() == 'aiv.zrd']
+        tree = rz.read_zrd(got[0]['data']) if got else None
+    except rz.ReaderError as e:
+        raise EditError(f'This mission file can\'t be read: {e}')
+    if not tree:
+        raise EditError('This file has no aiv.zrd, the list of a mission\'s vehicles. The missions are the readerm1.zbd, '
+                        'readerm2.zbd, ... in the world\'s folder.')
+    k = pairs(tree)
+    return {'archive': a, 'tree': tree, 'records': [[k[i][1], k[i + 1]] for i in range(0, len(k) - 1, 2)
+                                                    if k[i][0] == STRING and k[i + 1][0] == LIST]}
+
+
+def place_of(v):
+    """A list of three numbers, or None."""
+    return [x[1] for x in v[1]] if v[0] == LIST and len(v[1]) == 3 and all(x[0] != STRING and x[0] != LIST
+                                                                          for x in v[1]) else None
+
+
+def mission_vehicles(mission, reader):
+    """The names of the mission's vehicles of vehicle.zrd that drive a route: bulldog_01, ..."""
+    k = pairs(reader['trees']['vehicle.zrd'])
+    types = {x[1] for x in k[::2] if x[0] == STRING and x[1] not in SPECIAL}
+    return [n for n, r in mission['records'] if n.split('_')[0] in types and r[1] and r[1][0][0] == rz.INT and
+            len(r[1]) > 1 and place_of(r[1][1])]
+
+
+def flat(a, b):
+    return math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[2] - b[2]) * (a[2] - b[2]))
+
+
+def route_nodes(mission, record):
+    """{number: [place, links]}: the nodes with a place of the route a record drives (its first number's net)."""
+    f, out = 'net_%02d.zrd' % record[1][0][1], {}
+    data = [e['data'] for e in mission['archive']['entries'] if e['name'].lower() == f]
+    k = pairs(rz.read_zrd(data[0])) if data else []
+    for i in range(len(k) - 1):
+        v = k[i + 1][1] if k[i + 1][0] == LIST else []
+        if k[i][0] == STRING and re.fullmatch('node_[0-9]+', k[i][1]) and len(v) > 2 and place_of(v[1]):
+            out[int(k[i][1][5:])] = [place_of(v[1]), [x[1] for x in v[2][1] if x[0] == rz.INT] if v[2][0] == LIST else []]
+    return out
+
+
+def mission_entry(mission_bytes, reader_bytes, name, beside):
+    """The record of one more vehicle, of the type `name`, for a mission's aiv.zrd: a copy of the record `beside` on a
+    free node of the same route, with no signals of its own. Returns {'name', 'value' (the record), 'paste', 'text'}."""
+    m, reader = open_mission(mission_bytes), open_reader(reader_bytes)
+    entry = value_of(pairs(reader['trees']['vehicle.zrd']), name)
+    if not entry or entry[0] != LIST or not settings_of(entry):
+        raise EditError(f'This reader.zbd has no vehicle named "{name}". Make it first.')
+    if beside not in mission_vehicles(m, reader):
+        raise EditError(f'This mission has no vehicle named "{beside}" to put it near.')
+    have, n = {r[0] for r in m['records']}, 1
+    while '%s_%02d' % (name, n) in have:
+        n += 1
+    called = '%s_%02d' % (name, n)
+    if len(called) > ENTITY_MAX:
+        raise EditError(f'"{called}" is longer than the game has room for.')
+    record = copy.deepcopy(next(r for x, r in m['records'] if x == beside))
+    # On a node of the route, as each of the game's own starts, the nearest one free (docs/vehicles.md, In a mission).
+    at, best = place_of(record[1][1]), None
+    others = [p for p in (place_of(r[1][1]) for _, r in m['records'] if len(r[1]) > 1) if p]
+    for p, _ in route_nodes(m, record).values():
+        far = flat(p, at)
+        if all(flat(p, q) >= ROOM for q in others) and (best is None or far < best[0]):
+            best = (far, p)
+    if best is None:
+        raise EditError(f'The route of {beside} has no free place on it. Pick another vehicle.')
+    items = record[1]
+    items[1] = [LIST, [[rz.FLOAT, f32(x)] for x in best[1]]]
+    # Its triggers (vlist) set the mission's signals, some of them "this one is down": the copy sets none.
+    i = next((i for i, x in enumerate(items) if x == [STRING, 'vlist']), len(items))
+    del items[i:i + 2]
+    shown, pilot = settings_of(entry)['shown'], value_of(items, 'pilot')
+    if shown and pilot and pilot[0] == LIST and pilot[1]:
+        pilot[1][0] = [STRING, shown[1]]
+    return {'name': called, 'value': record, 'paste': json.dumps(called) + ',\n' + rz.zrd_json(record),
+            'text': f'{called}, {math.floor(best[0] + 0.5)} m from {beside}, on the same route.'}
+
+
 def plain(x):
     """A 32-bit number, short: 30, 12.5."""
     x = float('%.6g' % x)
     return str(int(x)) if x == int(x) else repr(x)
+
+
+def f32(x):
+    return struct.unpack('<f', struct.pack('<f', x))[0]
 
 
 def main(argv=None):
@@ -399,11 +495,16 @@ def main(argv=None):
     p.add_argument('--shown', help='the name players see')
     p.add_argument('--health', type=float)
     p.add_argument('--weapon', help='a weapon of weapons.zrd, by its name there')
+    p.add_argument('--mission', type=Path, help='also give the lines for this mission: the world\'s readerm<n>.zbd')
+    p.add_argument('--beside', help='the mission\'s vehicle it takes its route and orders from: bulldog_01')
     args = p.parse_args(argv)
+    if bool(args.mission) != bool(args.beside):
+        p.error('--mission and --beside go together')
     try:
         world = edit_gamez.world_from_files(check_gamez.read_files(args.gamez))
         r = make_vehicle(world, edit_gamez.recognize(world), args.anim.read_bytes(), args.reader.read_bytes(),
                          args.source, args.name, args.shown, args.health, args.weapon)
+        m = mission_entry(args.mission.read_bytes(), r['reader'], args.name, args.beside) if args.mission else None
     except EditError as e:
         print(f'refused: {e.what}', file=sys.stderr)
         return 1
@@ -416,6 +517,8 @@ def main(argv=None):
             z.writestr(name, text)
     (args.out / 'anim.zbd').write_bytes(r['anim'])
     (args.out / 'reader.zbd').write_bytes(r['reader'])
+    if m:
+        r['text'] += f'\nFor {args.mission.name}: {m["text"]}\n{m["paste"]}\n'
     (args.out / 'what-was-changed.txt').write_text(r['text'])
     print(r['text'])
     return 0

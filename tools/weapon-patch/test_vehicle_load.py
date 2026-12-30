@@ -2,8 +2,8 @@
 """The page's new vehicle as the rebuild plays it (BT-290): c1 with a copy of the bulldog, made by web/vehicle-edit.js
 and packed by the page's wasm, in a folder two of mw3tests' tests mount in front of the game (MW3_VEHICLE_MOD):
 
-  mission_c1m2_new_vehicle_headless       c1m2's bulldog_01 is a myrmidon: its health and weapon, its wreck hidden, it
-                                          drives its route, fires, hits the player, and killed shows its own wreck and
+  mission_c1m2_new_vehicle_headless       c1m2 with the lines the page gives to paste (bulldog_01's route): the myrmidon
+                                          has its health and weapon, its wreck hidden, it drives its route, fires, hits the player, and killed shows its own wreck and
                                           nobody else's; a bulldog killed after it still shows its own
   new_vehicle_takes_an_older_save_headless  a save made on the game's own files is read on the changed ones
 
@@ -54,15 +54,11 @@ def make_mod(game, tmp, label, gamez, wrong=None):
     out, zbd = tmp / f'mod-{label}', game / 'zbd'
     subprocess.run(['node', '-e', MAKE, str(HERE / 'web'), str(gamez), str(zbd), str(out), json.dumps(WANT)],
                    check=True, timeout=600)
-    a = R.read_archive((zbd / 'c1' / 'readerm2.zbd').read_bytes())
-    for e in a['entries']:
-        if e['name'].lower() == 'aiv.zrd':
-            t = R.read_zrd(e['data'])
-            names = [x for x in V.pairs(t) if x == [R.STRING, 'bulldog_01']]
-            assert len(names) == 1
-            names[0][1] = 'myrmidon_01'
-            e['data'] = R.write_zrd(t)
-    (out / 'zbd' / 'c1' / 'readerm2.zbd').write_bytes(R.write_archive(a))
+    mission = (zbd / 'c1' / 'readerm2.zbd').read_bytes()  # with the lines the page gives to paste
+    entry = V.mission_entry(mission, (out / 'zbd' / 'reader.zbd').read_bytes(), 'myrmidon', 'bulldog_01')
+    m = V.open_mission(mission)
+    V.pairs(m['tree']).extend([[R.STRING, entry['name']], entry['value']])
+    (out / 'zbd' / 'c1' / 'readerm2.zbd').write_bytes(V.put_file(m['archive'], 'aiv.zrd', m['tree']))
     anim, reader, world = out / 'zbd' / 'c1' / 'anim.zbd', out / 'zbd' / 'reader.zbd', out / 'zbd' / 'c1' / 'gamez.zbd'
     if wrong == 'parts':
         b = V.read_anim(anim.read_bytes())
@@ -96,7 +92,7 @@ def main(argv):
     if not gamez.is_file():
         print(f'no {gamez}: skipped')
         return 0
-    os.environ.update(MW3_VEHICLE_WEAPON=WANT['weapon'], MW3_VEHICLE_HEALTH=str(WANT['health']), MW3_VEHICLE_BULLDOGS='3')
+    os.environ.update(MW3_VEHICLE_WEAPON=WANT['weapon'], MW3_VEHICLE_HEALTH=str(WANT['health']), MW3_VEHICLE_BULLDOGS='4')
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         mod, failed = make_mod(game, tmp, 'right', gamez), 0

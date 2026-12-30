@@ -520,7 +520,7 @@ How the guns are put together, and why that way: `docs/vehicles.md`, Turrets on 
 ### Making a new vehicle (a copy of one the game has)
 
 The page copies the bulldog, harasser, striker, apc or ttruck under a new name, with its own health, shown name and
-weapon, so a mission can have both. No `unzbd` or `rezbd` is needed. Keep a copy of your `zbd` folder before you start.
+weapon, so a mission can have both. Making it doesn't take `unzbd` or `rezbd`; putting it in a mission does. Keep a copy of your `zbd` folder before you start.
 
 1. Under **Make a new vehicle**, drop `gamez.zbd` and `anim.zbd` from one world's folder (`zbd/c1`), and `reader.zbd` from
    the `zbd` folder itself. If you changed them before, use your changed ones.
@@ -530,6 +530,9 @@ weapon, so a mission can have both. No `unzbd` or `rezbd` is needed. Keep a copy
 3. Press **Make this vehicle**. For another world, press **Make it in another world** and drop that world's `gamez.zbd`
    and `anim.zbd`; use the same name.
 4. **Download the changed files** and unzip `new-vehicle.zip`: its `zbd` folder is laid out like the game's.
+5. To see it in the game, put it in a mission. Drop the mission's file from the same world's folder (`readerm1.zbd` is
+   mission 1), pick the vehicle whose route and orders it takes, and the page writes the lines. Paste them in the
+   mission's `aiv.zrd.json` (from `unzbd`), below the first of the three closing brackets at its end and a comma after it.
 
 What to know:
 
@@ -538,6 +541,11 @@ What to know:
 - **The wreck's parts get names of their own** (`destroyed_myrmidon`, `part01_myrmidon`, ...). Many of the game's animations
   look for a part named `destroyed` or `part01` in the whole world and take the newest one, so a copy that kept those names
   would have a building's explosion move the new vehicle's wreck. This is the trap in copying a vehicle by hand.
+- **In a mission,** the lines put the new vehicle on the nearest free point of the same route, 30 m or more from every
+  other. Closer, two vehicles can push each other off the route for good. The page doesn't write the mission file itself,
+  because sharing a route didn't hold up everywhere: on some, one vehicle held another up. So play the mission through. The
+  lines leave out the signals (`vlist`) a mission's goals and radio calls listen to, so the goals don't wait for the new
+  one. The name must be the vehicle's name, `_` and a number (`myrmidon_01`).
 - **A beam weapon** on a vehicle crashes the original game unless the weapon patch is 1.7.0 or later.
 - **Old saved games** still load, and what was destroyed in them stays destroyed: the new animations and nodes come after the
   game's own, which keep their places. Checked in the rebuild, not in the original.
@@ -545,8 +553,8 @@ What to know:
   `stealth` as the one to copy; a `gamez.zbd` and an `anim.zbd` of two worlds; a weapon that isn't in `weapons.zrd`.
 
 `edit_vehicle.py --gamez gamez.zip --anim anim.zbd --reader reader.zbd -o DIR bulldog myrmidon [--shown NAME] [--health N]
-[--weapon AC5]` does the same with `unzbd mw gamez`'s zip. The reasons, with the game's addresses: `docs/vehicles.md`, A new
-vehicle.
+[--weapon AC5]` does the same with `unzbd mw gamez`'s zip. `--mission readerm2.zbd --beside bulldog_01` also gives the
+lines for a mission. The reasons, with the game's addresses: `docs/vehicles.md`, A new vehicle.
 
 ### Moving a mech's joints and firepoints (mechlib)
 
@@ -932,6 +940,7 @@ As of 2026-11-05:
     python tools/weapon-patch/test_gamez_page.py --game GAME --turrets
     python tools/weapon-patch/test_turret_load.py --game GAME --build BUILD
     python tools/weapon-patch/test_vehicle_edit.py [--extra C1_GAMEZ]
+    python tools/weapon-patch/test_vehicle_mission.py [--unzbd P]
     python tools/weapon-patch/test_vehicle_page.py
     python tools/weapon-patch/test_vehicle_load.py [--build BUILD] [--gamez C1_GAMEZ]
     python tools/weapon-patch/test_vehicle_bind.py [--worlds c1,t1]

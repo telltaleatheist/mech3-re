@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The page's "Make a new vehicle" (web/index.html with web/vehicle-edit.js) in a headless Chrome, used as its how-to
 says: c4b's gamez.zbd and anim.zbd and the game's reader.zbd dropped, a bulldog copied with its own name, health and
-weapon, the same made in t1 with nothing but the name typed and the game's reader.zbd dropped once more by mistake, and
-new-vehicle.zip downloaded. Every file in the zip must be the bytes edit_vehicle.py gives for the same (the gamez.zbd
+weapon, the same made in t1 with nothing but the name typed and the game's reader.zbd dropped once more by mistake,
+the lines for t1's mission 4 read, and new-vehicle.zip downloaded. Every file in the zip must be the bytes edit_vehicle.py gives for the same (the gamez.zbd
 packed by the page's wasm). Then what the form says: a refusal in words with nothing changed, no weapon box for an
 unarmed vehicle, the warning at a beam weapon, and a page as new after "Start over".
 
@@ -81,11 +81,16 @@ set('ve-name', 'my_tank'); set('ve-shown', 'Myrmidon II'); set('ve-health', '44.
 press('Make this vehicle'); out.refused = refused(); out.kept = $('ve-health').value;
 set('ve-health', 'lots'); set('ve-name', 'myrmidon'); press('Make this vehicle'); out.nohealth = refused();
 set('ve-health', '44.5'); press('Make this vehicle'); out.first = refused();
+await drop(['c4b-readerm4.zbd', 'readerm4.zbd']); out.nospot = box.querySelector('.ve-mission').textContent;
 press('Make it in another world');
+await drop(['t1-readerm4.zbd', 'readerm4.zbd']); out.early = box.querySelector('.wc-status').textContent;
 await drop(['t1-gamez.zbd', 'gamez.zbd'], ['t1-anim.zbd', 'anim.zbd'], ['reader.zbd', 'reader.zbd']);
 out.again = box.querySelector('.wc-status').textContent;
 out.name = $('ve-name').value; out.stays = hint('ve-health');
 press('Make this vehicle'); out.second = refused();
+await drop(['t1-readerm4.zbd', 'readerm4.zbd']);
+out.spots = Array.from($('ve-beside').options).map((o) => o.value); out.beside = $('ve-beside').value;
+out.paste = [$('ve-paste').value]; set('ve-beside', 'apc_01'); out.paste.push($('ve-paste').value);
 press('Download the changed files');
 for (let t = 0; t < 600 && !saved; t++) await sleep(100);
 if (saved) {
@@ -117,12 +122,14 @@ def wanted(game, tmp):
             (d / f).write_text(text)
         subprocess.run(['node', '-e', PACK, str(HERE / 'web'), str(d), str(d / 'gamez.zbd')], check=True)
         out[f'zbd/{w}/gamez.zbd'], out[f'zbd/{w}/anim.zbd'] = (d / 'gamez.zbd').read_bytes(), r['anim']
+    m = (game / 'zbd' / 't1' / 'readerm4.zbd').read_bytes()
+    paste = [V.mission_entry(m, reader, 'myrmidon', v)['paste'] for v in ('bulldog_01', 'apc_01')]
     out['zbd/reader.zbd'] = reader
     out['what-was-changed.txt'] = '\n'.join(words).encode()
-    return {k: hashlib.sha256(v).hexdigest() for k, v in out.items()}
+    return {k: hashlib.sha256(v).hexdigest() for k, v in out.items()}, paste
 
 
-def judge(got, want):
+def judge(got, want, paste):
     if not isinstance(got, dict) or 'error' in got:
         return [f'the page failed: {got}']
     bad = []
@@ -141,6 +148,10 @@ def judge(got, want):
     need(not got['first'] and not got['second'], f'refused: {got["first"]} {got["second"]}')
     need('already has your changed reader.zbd' in got['again'], f'the game\'s reader.zbd again: {got["again"]!r}')
     need(got['name'] == 'myrmidon' and '44.5' in got['stays'], f'in t1: {got["name"]!r}, {got["stays"]!r}')
+    need('no vehicle whose route' in got['nospot'], f'a mission with no vehicles: {got["nospot"]!r}')
+    need('Make the vehicle first' in got['early'], f'a mission before the vehicle: {got["early"]!r}')
+    need(got['spots'] == ['apc_01', 'bulldog_01'] and got['beside'] == 'bulldog_01', f'beside: {got["spots"]}, {got["beside"]}')
+    need(got['paste'] == paste, f'the lines to paste: {[x[:80] for x in got["paste"]]}')
     need(got.get('zip') == 'new-vehicle.zip', f'the download: {got.get("zip")}')
     files = got.get('files', {})
     need(files == want, 'the zip isn\'t edit_vehicle.py\'s: ' + ', '.join(sorted(k for k in set(files) | set(want)
@@ -152,6 +163,7 @@ def judge(got, want):
 BREAKS = [
     ('the game\'s reader.zbd replaces the changed one', "if (kind === 'reader' && texts.length) {", 'if (false) {'),
     ('the health isn\'t given on', "health: keep.health === '' ? null : Number(keep.health)", 'health: null'),
+    ('the lines don\'t follow the vehicle picked', "beside.addEventListener('change', show);", ''),
     ('the weapon box stays', 'gun.parentNode.hidden = !t.weapon;', ''),
     ('Start over keeps what was made', 'made = {}; texts = []; keep = {};', ''),
 ]
@@ -169,13 +181,15 @@ def main(argv):
             return 0
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         tmp = Path(tmp)
-        want = wanted(game, tmp)
+        want, paste = wanted(game, tmp)
         root = tmp / 'root'
         shutil.copytree(HERE / 'web', root, ignore=shutil.ignore_patterns('site'))
         (root / 'worlds').mkdir()
         for w in ('c4b', 't1'):
             for f in ('gamez', 'anim'):
                 shutil.copyfile(game / 'zbd' / w / f'{f}.zbd', root / 'worlds' / f'{w}-{f}.zbd')
+        for w in ('c4b', 't1'):
+            shutil.copyfile(game / 'zbd' / w / 'readerm4.zbd', root / 'worlds' / f'{w}-readerm4.zbd')
         shutil.copyfile(game / 'zbd' / 'reader.zbd', root / 'worlds' / 'reader.zbd')
         server = P.serve(root)
         proc, port = P.start_chrome(chrome, tmp / 'profile')
@@ -185,7 +199,7 @@ def main(argv):
                                    input=STEPS, capture_output=True, text=True, timeout=600)
                 return json.loads(r.stdout) if r.returncode == 0 else {'error': r.stderr[-400:]}
             got = go('right')
-            bad = judge(got, want)
+            bad = judge(got, want, paste)
             for x in bad:
                 print('FAIL', x)
             print(got.get('text', '') if isinstance(got, dict) else '')
@@ -198,7 +212,7 @@ def main(argv):
                 page = (HERE / 'web' / 'index.html').read_text()
                 (root / f'broken{k}.js').write_text(js.replace(a, b))
                 (root / 'index.html').write_text(page.replace('"vehicle-edit.js"', f'"broken{k}.js"'))
-                bad = judge(go(f'break{k}'), want)
+                bad = judge(go(f'break{k}'), want, paste)
                 print(f'break, {what}: {"caught: " + bad[0][:160] if bad else "MISSED"}')
                 missed += not bad
             return 1 if missed else 0
