@@ -1131,7 +1131,7 @@ class Run:
         if r < 0.95 and n < 15 and not self.world.v['mech']:
             pid = rng.randrange(1, 16)
             node = self.world.parts[pid][1] or self.emu.nodes[pid]
-            # beams on a vehicle without a mech crash both (no part, no heat), 0x4b4067
+            # beams on a vehicle without a mech crash the exe (no part, no heat), 0x4b4067, 0x4b43bd (fixes.md)
             return 24, (rng.choice([i for i in MECH_WEAPONS if i not in BEAMS] + [-1]), node, rng.randrange(5))
         if rng.random() < 0.05:
             return 30, ()

@@ -151,7 +151,10 @@ constructor sets only the turret limits; its users fill it:
   controls whose serial is 1, 1 on every other: the serial counts every
   vehicle controls set up since the program started ([0x60b148] is never
   reset). No shipped vehicle carries a beam (their weapons are AC2, MGUN,
-  SRM2), so it never shows. FIX (bug): a weapon zWeapon lacks crashes the
+  SRM2), so it never shows. A modded one that does fires with its weapon's
+  beam, not this one (weapons.md, "The vehicles' weapons in the program"),
+  which only the basic net followers' fire check starts (0x401ff7).
+  FIX (bug): a weapon zWeapon lacks crashes the
   original; here the slot stays empty (fixes.md).
 
 Open: a firepoint the gun has lands in one set of fields (fpnt_c +0x62c with

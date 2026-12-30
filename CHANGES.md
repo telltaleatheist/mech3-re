@@ -377,6 +377,7 @@ unusual happens.
 - An AI "backup" waypoint (none in the shipped game) turns the pilot toward the way it came, before backing in and again at the spot, instead of toward whatever direction happened to be left in memory.
 - A vehicle definition without its `platform` or `collision` points no longer crashes the mission start.
 - A vehicle whose weapon list (`vehicle.zrd`) names a weapon the game does not know no longer crashes the mission start; that weapon slot stays empty.
+- A vehicle given a laser or another beam weapon in `vehicle.zrd` no longer crashes the mission when it fires; its beam recharges as a cool mech's does. No shipped vehicle carries one.
 - A modded mission with more than three mobile field bases no longer overwrites the first base's valve; the extra bases are put out of play as the original does, without the stray write. No shipped mission has more than three.
 - A mobile field base hit while there is no player's mech no longer crashes the game (it cannot happen in the shipped game).
 - The mobile field bases forget the last mission's dock point when a mission starts. It pointed at memory that mission had let go; nothing in the game read it before your next MFB call set it again, so play is unchanged.

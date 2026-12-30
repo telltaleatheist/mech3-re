@@ -896,6 +896,51 @@ TEST(fix_beam_recharge_per_second) {
   }
 }
 
+// A vehicle's beam (its manager's +0x80 0, no part): fired and recharged as a cold mech's, where the exe reads
+// both through null (0x004b4067, 0x004b43bd). A hot mech's recharges slower, at the exe's half at most.
+TEST(fix_vehicle_beam_fires_and_recharges_cold) {
+  mech3::WeaponCalls& c = mech3::weapon_calls();
+  const mech3::WeaponCalls kept = c;
+  c = mech3::WeaponCalls{};
+  c.heat = [](mech3::Handle owner) { return *static_cast<const float*>(owner); };
+  c.part_in_water = [](mech3::Handle part) { return *static_cast<const bool*>(part); };
+  c.node_position = [](mech3::Handle, mech3::Vec3f*) { return 0; };
+  static int beam, started;
+  c.beam_create = [](zwep::WeaponDef*, mech3::Handle, mech3::Handle, const mech3::Vec3f*, const mech3::Vec3f*) {
+    return static_cast<mech3::Handle>(&beam);
+  };
+  c.beam_start = [](mech3::Handle) { ++started; };
+  c.beam_stop = [](mech3::Handle) {};
+  c.beam_free = [](mech3::Handle) -> mech3::Handle { return nullptr; };
+  mech3::WeaponType t;
+  t.fire_time = 0.5f, t.recharge_rate = 5000.0f / 3.0f;
+  zwep::WeaponDef def{};
+  def.type = &t, def.period = 10000.0f, def.flags = zwep::kBeam;
+  int node = 0;
+  // The updates from the end of its first beam until it fires again, at 30 fps.
+  auto recharge = [&](mech3::Handle owner) {
+    mech3::WeaponManager m(nullptr);
+    m.owner = owner;
+    mech3::BeamWeapon w(&def, &node, &m);
+    started = 0;
+    zwep::fire_state().beam_range_scale = 1.0f;
+    EXPECT(w.trigger() && w.is_firing() && started == 1);
+    EXPECT(zwep::fire_state().beam_range_scale == 1.0f);  // not under water
+    int n = 0;
+    while (w.is_firing() && ++n < 100) w.update(1.0f / 30.0f);
+    EXPECT(!w.is_firing() && !w.trigger());  // spent
+    for (n = 0; n < 1000 && !w.trigger(); ++n) w.update(1.0f / 30.0f);
+    EXPECT(started == 2);
+    return n;
+  };
+  float cold = 0.0f, hot = 2.0f;
+  const int vehicle = recharge(nullptr), cold_mech = recharge(&cold), hot_mech = recharge(&hot);
+  std::printf("  updates to a full charge: a vehicle %d, a cold mech %d, a hot one %d\n", vehicle, cold_mech, hot_mech);
+  EXPECT(vehicle == cold_mech && vehicle >= 90 && vehicle <= 92);  // 3 s
+  EXPECT(hot_mech >= 2 * vehicle - 2);
+  c = kept;
+}
+
 // The HUD's +0x22e3c (hud.md section 3): with a video mode hud.zrd has no
 // block for, the set-up reads whatever the block slot held. The fix clears it
 // in the constructor; here the HUD is built over garbage and the set-up runs

@@ -296,6 +296,7 @@ switch it would read instead. Many of them guard fixes this sort puts under
 | Field base damage, 0x458f50 | MW3 | a field base hit off multiplayer with no player's vehicle would crash; the mission always has one |
 | Vehicle motion block, 0x49ef40 (vehicles.md) | MW3 | a modded vehicle.zrd without them crashes the mission start (every shipped vehicle has both) |
 | Vehicle weapon slots, 0x4af2a0 (vehicles.md) | MW3 | a modded `vehicle.zrd` naming an unknown weapon crashes the mission start (no shipped vehicle does: AC2,… |
+| A vehicle's beam, 0x4b3fc0 / 0x4b4230 (weapons.md, The vehicles' weapons) | MW3 | a modded `vehicle.zrd` arming a vehicle with a beam weapon crashes the mission (no shipped vehicle carries one) |
 | AI way finder, valve unions 0x4d4490 | MW3 | a union entry without a valve (no name) crashes the search |
 | Numbered objects, 0x58b060 | MW3 | reads past an empty vector |
 | Keyboard read, 0x51a5d0 / 0x51aa00 / 0x51a300 | MW3 | a DIK code from 0xde up (Power, Sleep, Wake, the web and media keys) with all three modifiers held writes… |

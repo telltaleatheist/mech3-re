@@ -874,6 +874,25 @@ unset. Now:
     of a weapon that vehicle carries.
   - `mw3 --mission c1m1 --vehicle-ahead 40 --vehicle-hold` shows an APC
     firing (the player faces it each frame).
+- **A beam on a vehicle** (only a modded `vehicle.zrd` has one). Two reads take
+  the shooter for a mech and crash the original: the shot's part, +0x49, at
+  0x4b4067 (weapon +0x24 is 0) and the recharge's heat, vt+0x9c, at 0x4b43bd
+  (manager +0x80 is 0). FIX (bug): no part is not in water, no mech is cold
+  (fixes.md). Read in the asm, the rest of a beam's life tests both for null:
+  - the constructor 0x4b28d0 / 0x4b3d70, the ranges 0x4b39a0 / 0x4b39e0,
+    set_enabled 0x4b2f90 and the aim 0x4b36e0 (the weapon's node);
+  - the shot's event and HUD 0x4b40d0, the stop 0x4b4140 and its event (none
+    is sent for a vehicle), held 0x4b41b0, the drain's heat 0x4b4310;
+  - the vehicle's death with the beam on: destroy_all 0x4b1110 stops it, then
+    the manager's destructor 0x4b48c0 frees it.
+  - Both makers (0x4b3f9e, 0x4af4ef) pass the beam no zone, so it takes the
+    frame's (0x9a17a8).
+  - An ammo count in `vehicle.zrd` adds to the beam's charge, so the beam
+    lasts that much longer (400 on a Laser_Large: 0.04 s).
+  - Checked in play (`mission_c1m2_bulldog_with_a_laser_headless`): c1m2's
+    four Bulldogs carry a Laser_Large; the two brought near the player fire,
+    recharge and fire again and hit him, and the one killed with its beam on
+    leaves none behind.
 
 ## In the program (`mw3 --mission`)
 

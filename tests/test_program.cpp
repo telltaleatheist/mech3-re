@@ -24475,6 +24475,148 @@ TEST(mission_c1m1_c1m2_vehicles_fire_at_the_player_headless) {
   vehicles_fire_run(2);  // the APCs and the Bulldogs
 }
 
+// A vehicle with a beam weapon (weapons.md, The vehicles' weapons in the program; fixes.md): c1m2 with
+// vehicle.zrd's bulldog given a Laser_Large as it is read. No shipped vehicle has one: the exe reads its part
+// (0x004b4067) and its mech's heat (0x004b43bd) through null.
+static void bulldog_gets_a_laser(const char*, const char* entry, zrdr::Node* root) {
+  if (!entry || !root || std::strcmp(entry, "vehicle.zrd") != 0) return;
+  zrdr::Node* list = zrdr::find(zrdr::find(root, "bulldog"), "weapons");
+  zrdr::Node& name = list->list[1].list[1];
+  std::free(name.s);
+  name.s = static_cast<char*>(std::malloc(sizeof "Laser_Large"));
+  std::memcpy(name.s, "Laser_Large", sizeof "Laser_Large");
+}
+
+TEST(mission_c1m2_bulldog_with_a_laser_headless) {
+  if (!have_game()) return;
+  SavedMounts keep;
+  zutl::mounts() = zutl::Mounts{};
+  zutl::mount(MW3_GAME_DIR);
+  zutl::set_write_dir(temp_dir("mission_bulldog_laser"));
+  mech3::reset_states();
+  reset_process_state();
+  mech3::missions() = mech3::Missions{};
+  mech3::mech_types_forget();
+  mech3::player_controls_instance() = nullptr;
+  mech3::options() = mech3::Options{};
+  FakeWindow window;
+  FakeAlert alert;
+  FakeClock clock;
+  FakeScreen screen;
+  platform::SilentSoundOutput sound;
+  mech3::MountFiles files;
+  mech3::Platform p;
+  p.window = &window, p.alert = &alert, p.clock = &clock, p.movie_clock = &fast_movie_clock(), p.screen = &screen, p.sound = &sound, p.files = &files;
+  struct Seen {
+    int beams = 0, frames = 0, last = -1000, ended = -1, gap = 0;  // gap: the shortest from an end to the next start
+  };
+  std::map<std::string, Seen> by;  // each bulldog's
+  std::string killed;
+  const void* killed_node = nullptr;
+  int core_frames = 0, bulldogs = 0, armed = 0, off_muzzle = 0, hits = 0, kill_frame = -1, after_kill = 0, left = -1;
+  bool on_at_end = false;
+  {
+    mech3::GameEngine engine(p, "mech3.exe -nofmv");
+    engine.quiet = true;
+    mech3::Mech3App app(&engine);
+    mech3::set_app(&app);
+    EXPECT(app.init_instance());
+    mech3::GameEngine::Launch l;
+    l.index = 0, l.number = 2;
+    engine.set_launch(l);
+    app.post_intro_ = &mech3::states().load;
+    void* last_attacker = nullptr;
+    engine.on_present = [&](int) {
+      if (app.current() != &mech3::states().core) return;
+      ++core_frames;
+      std::map<const void*, void*> dogs;  // by node
+      for (const uint32_t h : mech3::ai::entity_list()) {
+        void* o = engine.object_of(h);
+        if (mech3::is_program_vehicle(o) && std::strncmp(mech3::program_vehicle_name(o), "bulldog", 7) == 0)
+          dogs[mech3::program_vehicle_node(o)] = o;
+      }
+      const zwep::WeaponDef* laser = zwep::find_def("Laser_Large");
+      if (core_frames == 30) {
+        bulldogs = static_cast<int>(dogs.size());
+        for (const auto& [n, o] : dogs) {
+          void* wm = mech3::mech_weapon_manager(o);
+          armed += mech3::wm_weapon_count(wm) == 1 && mech3::wm_weapon_def(wm, 0) == laser;
+        }
+      }
+      if (core_frames % 600 == 60) {
+        std::map<std::string, void*> live;  // by name, so the run repeats
+        for (const auto& [n, o] : dogs)
+          if (mech3::program_vehicle_active(o)) live[mech3::program_vehicle_name(o)] = const_cast<void*>(n);
+        if (!live.empty()) mech3::chain_player_near(live.begin()->second, 50.0f);
+      }
+      on_at_end = false;
+      void* burning = nullptr;
+      int dead_beams = 0;
+      for (const zwep::Beam* b = laser ? laser->beams : nullptr; b; b = b->next) {
+        if (kill_frame >= 0 && b->owner == killed_node) ++dead_beams;  // the entity itself may be gone
+        const auto it = dogs.find(b->owner);
+        if (it == dogs.end()) continue;
+        const std::string name = mech3::program_vehicle_name(it->second);
+        Seen& s = by[name];
+        if (s.last != core_frames - 1) {
+          ++s.beams;
+          if (s.last > 0 && (!s.gap || core_frames - s.last < s.gap)) s.gap = core_frames - s.last;
+        }
+        s.last = core_frames, ++s.frames;
+        on_at_end = true, burning = it->second;
+        float fp[3];
+        void* wm = mech3::mech_weapon_manager(it->second);
+        if (zcls::node_world_position(static_cast<zcls::Node*>(mech3::wm_weapon_node(wm, 0)), fp) != 0) continue;
+        const float dx = fp[0] - b->origin->x, dy = fp[1] - b->origin->y, dz = fp[2] - b->origin->z;
+        off_muzzle += !(dx * dx + dy * dy + dz * dz < 4.0f);
+      }
+      void* attacker = mech3::mech_last_attacker(mech3::mech_mission_player());
+      if (attacker && attacker != last_attacker)
+        for (const auto& [n, o] : dogs) hits += o == attacker;
+      last_attacker = attacker;
+      if (kill_frame >= 0) {
+        ++after_kill;
+        left = std::max(left, dead_beams);
+      }
+      // One that has fired three times dies with its beam on.
+      if (kill_frame < 0 && burning && by[mech3::program_vehicle_name(burning)].beams >= 3 && hits > 0) {
+        killed = mech3::program_vehicle_name(burning);
+        killed_node = mech3::program_vehicle_node(burning);
+        kill_frame = core_frames, left = 0;
+        EXPECT(mech3::program_vehicle_kill(burning, mech3::mech_mission_player(), "AC10"));
+        EXPECT(!mech3::mech_weapon_manager(burning));
+      }
+    };
+    zrdr::set_load_hook(bulldog_gets_a_laser);
+    CountingPump pump;
+    pump.limit = 9000;
+    // The mission ends with another bulldog's beam on.
+    pump.stop = [&] { return after_kill >= 120 && on_at_end; };
+    app.run(pump);
+    zrdr::set_load_hook(nullptr);
+    mech3::missions().cleanup(false);
+    app.stop_game();
+    app.exit_instance();
+    mech3::set_app(nullptr);
+  }
+  std::printf("  c1m2, %d core frames: %d bulldogs, %d with a Laser_Large; %d hits on the player; %s killed at %d with its beam on, %d of its beams after; ended with one on %d\n",
+              core_frames, bulldogs, armed, hits, killed.empty() ? "none" : killed.c_str(), kill_frame, left, on_at_end);
+  int refired = 0;
+  for (const auto& [n, s] : by) {
+    std::printf("    %s: %d beams, %d frames, %d frames at least between two\n", n.c_str(), s.beams, s.frames, s.gap);
+    refired += s.beams >= 2 && s.gap > 1;
+  }
+  EXPECT(bulldogs == 4 && armed == bulldogs);
+  EXPECT(refired > 0 && off_muzzle == 0);
+  EXPECT(hits > 0);
+  EXPECT(kill_frame > 0 && left == 0 && after_kill >= 120);
+  EXPECT(on_at_end);
+  zrdr::close_archives(true);
+  mech3::reset_states();
+  reset_process_state();
+  mech3::options() = mech3::Options{};
+}
+
 // c1m2's static models get their baked light once they settle: 160 frames
 // after a node last changed (+0xc4) the draw bakes its model (0x00544ed0) and
 // stamps the node (+0xc0, 0x004ed980), then reads the bake. The program left

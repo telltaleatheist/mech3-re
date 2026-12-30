@@ -1690,6 +1690,7 @@ bool BeamWeapon::trigger() {
   if (!firing && ok && aim_and_fire(&manager->aim, false) && beam) {
     fired = true;
     fired_time = 0;
+    // FIX (bug): 0x004b4067 reads a vehicle's null part (+0x24); none is not in water (docs/fixes.md).
     if (in_water(part)) zwep::fire_state().beam_range_scale = 0.5f;
     const int32_t used = bin->amount > 1 ? 1 : bin->amount;
     bin->amount -= used;
@@ -1800,7 +1801,8 @@ void BeamWeapon::update(float dt) {
     return;
   }
   if (bin->left() < bin->capacity()) {
-    const float h = g_calls.heat ? g_calls.heat(manager->owner) : 0.0f;
+    // FIX (bug): 0x004b43bd calls a vehicle's null mech (manager +0x80); none is cold (docs/fixes.md).
+    const float h = manager->owner && g_calls.heat ? g_calls.heat(manager->owner) : 0.0f;
     float x;
     if (h > 0.5f) {
       float f = 0.5f / h;
