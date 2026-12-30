@@ -68,6 +68,37 @@
       <a href="https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12">European Union Public Licence 1.2</a>
       (<a href="mech3ax-LICENSE.txt">its license text, served with this page</a>), and so is that wasm. The edits on this page are made on the JSON between unpacking and packing.</p>
   </details>
+  <h2 class="display" id="vehicle">Make a new vehicle (a copy of one the game has)</h2>
+  <p>Copy the bulldog, harasser, striker, apc or ttruck under a name of your own, with its own health and weapon. The game's own
+    vehicle stays as it is, so a mission can have both. You don't need <code>unzbd</code> or <code>rezbd</code>.</p>
+  <div id="vehicle-edit"><p>This tool needs JavaScript.</p></div>
+  <details class="ge-how">
+    <summary>How to make one, step by step</summary>
+    <ol>
+      <li>Make a copy of your game's <code>zbd</code> folder first, so you can always go back.</li>
+      <li>Drop three files on the box above: <code>gamez.zbd</code> and <code>anim.zbd</code> from the world's folder
+        (<code>zbd\c1</code> for the first campaign operation), and <code>reader.zbd</code> from the <code>zbd</code> folder itself. If you have
+        changed these files before, use your changed ones: everything already in them is kept.</li>
+      <li>Pick the vehicle to copy and type the new name, for example <code>myrmidon</code>. Fill in the name players see,
+        the health and the weapon, or leave them empty to keep the original's.</li>
+      <li>Press <strong>Make this vehicle</strong>. If something isn't right, the page says what and changes nothing.</li>
+      <li>To have it in another world too, press <strong>Make it in another world</strong> and drop that world's
+        <code>gamez.zbd</code> and <code>anim.zbd</code>. Use the same name again. The page still has your
+        <code>reader.zbd</code>, so you don't drop that one twice.</li>
+      <li>Press <strong>Download the changed files</strong> and unzip <code>new-vehicle.zip</code>. Its <code>zbd</code> folder is laid out like the
+        game's: copy each file over the game's file of the same name, in the same place.</li>
+    </ol>
+<!--MISSION-->
+    <p><strong>Always use the files together.</strong> The new <code>gamez.zbd</code> and <code>anim.zbd</code> of a world
+      belong to each other and to the new <code>reader.zbd</code>. With only one of them the vehicle doesn't work, or the mission
+      doesn't load.</p>
+    <p><strong>Your saved games</strong> from before still load, and what was destroyed in them stays destroyed. (Checked in our
+      rebuild of the game.)</p>
+    <p><strong>Beam weapons.</strong> The original game crashes when a vehicle fires a laser or another beam weapon. Install the weapon patch,
+      1.7.0 or later, before you give a vehicle one. The form tells you when the weapon you pick is one of them.</p>
+    <p><strong>What can't be copied.</strong> The mobile field base (<code>mobilehq</code>), because the game has its own code for it, and
+      <code>stealth</code>, which has no model. The copy looks like the original: this page doesn't give it other textures.</p>
+  </details>
   <h2 class="display" id="missiles">Your reader.zbd: what's already changed, and shootable missiles</h2>
   <p>Drop in the game's <code>zbd/reader.zbd</code>, modded or not. First it lists what in it is already changed from
     the game's own (the 1.0 or 1.2 English release): each file, the weapons and turrets you added or changed, which
@@ -161,5 +192,6 @@
 <script src="turret-edit.js"></script>
 <script src="missile-edit.js"></script>
 <script src="mechlib-edit.js"></script>
+<script src="vehicle-edit.js"></script>
 </body>
 </html>

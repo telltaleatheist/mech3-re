@@ -918,11 +918,11 @@
     return (crc ^ -1) >>> 0;
   }
 
-  function makeZip(entries) {  // [[name, text]] to the bytes of a zip
+  function makeZip(entries) {  // [[name, text or bytes]] to the bytes of a zip
     var enc = new TextEncoder(), parts = [], central = [], offset = 0;
     function le(n, bytes) { var a = []; for (var i = 0; i < bytes; i++) a.push((n >>> (8 * i)) & 255); return a; }
     entries.forEach(function (e) {
-      var name = enc.encode(e[0]), data = enc.encode(e[1]), crc = crc32(data);
+      var name = enc.encode(e[0]), data = typeof e[1] === 'string' ? enc.encode(e[1]) : e[1], crc = crc32(data);
       var local = [].concat(le(0x04034b50, 4), le(20, 2), le(0x0800, 2), le(0, 2), le(0, 2), le(0x21, 2),
         le(crc, 4), le(data.length, 4), le(data.length, 4), le(name.length, 2), le(0, 2));
       parts.push(Uint8Array.from(local), name, data);
@@ -942,7 +942,7 @@
     return out;
   }
 
-  var api = { EditError: EditError, ownTexture: ownTexture, copyNode: copyNode, biggerMgBullets: biggerMgBullets,
+  var api = { EditError: EditError, ownTexture: ownTexture, copyNode: copyNode, planCopy: planCopy, applyCopy: applyCopy, clsOf: clsOf, TABLE: TABLE, biggerMgBullets: biggerMgBullets,
               weaponLook: weaponLook, flyoutModels: flyoutModels, worldFromFiles: worldFromFiles,
               worldToFiles: worldToFiles, makeZip: makeZip, locate: locate, reportText: reportText, changeText: changeText,
               resolveNode: resolveNode, recognize: recognize, worldLine: worldLine, WORLDS: WORLDS, FILES: FILES,
@@ -995,6 +995,8 @@
     a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
   }
+
+  api.page = { el: el, download: download, zbd: zbd };  // for vehicle-edit.js
 
   function start(box) {
     var entries = [], files = {}, world = null, known = null, weapons = null, changes = [], busy = 0, said = '', lastOp = 'look', fromZbd = false;

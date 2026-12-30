@@ -66,12 +66,14 @@
 .wcheck .gc-chip.gc-on { border-color: var(--accent); color: var(--accent2); }
 .wcheck .ge-form { margin-top: 14px; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
 .wcheck .ge-row { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
+.wcheck .ge-row[hidden] { display: none; }
 .wcheck .ge-label { font-weight: 600; }
 .wcheck .ge-input { width: 100%; min-height: 0; font: inherit; resize: none; }
 .wcheck .ge-refused { border-color: var(--wc-bad); }
 .wcheck .ge-choices { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
 .wcheck .ge-out { margin-top: 18px; }
 .wcheck .ge-change .wc-where { margin-top: 4px; }
+.wcheck .ve-text { white-space: pre-line; }
 .ge-how { margin: 12px 0 24px; }
 .ge-how summary { cursor: pointer; color: var(--link); }
 /* The turret table (turret-edit.js). */
