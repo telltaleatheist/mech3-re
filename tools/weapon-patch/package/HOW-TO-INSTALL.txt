@@ -17,6 +17,6 @@ can shoot missiles down) and FLYOUT_IGNORE_OWN (a salvo's missiles don't run int
 weapon-patch-settings.txt there, all off until you turn them on: the file says how. MORE_SKINS lets the
 computer's mechs, Instant Action and the multiplayer lobby use more than 8 skins, up to 26.
 The patch also fixes the original game's crash on a critical hit after a mech has lost an arm with weapons in its
-hand, and its crash when a vehicle that a mod gave a laser fires. Those fixes are always on, need no setting, and
-change nothing else.
+hand, its crash when a vehicle that a mod gave a laser fires, and its crash when a TAG-type weapon fires and its
+sound can't play. Those fixes are always on, need no setting, and change nothing else.
 README.md has the rest, including the warnings.

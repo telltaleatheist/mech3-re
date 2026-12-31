@@ -28,6 +28,7 @@ Made with AI assistance, by Claude.
 | More than 8 skins for the AI, Instant Action and the lobby (`MORE_SKINS`) | read | 8, as the original |
 | The crash on a critical hit after an arm with hand weapons is lost | fixed | as in the original |
 | The crash when a vehicle armed with a laser (a mod's `vehicle.zrd`) fires | fixed | as in the original |
+| The crash when a TAG-type weapon (`DESIGNATE`) fires and its sound can't play | fixed | as in the original |
 
 Use the stand-in unless you have a reason not to. Use the patched copy if your antivirus objects, or you want one file
 you can start beside the original.
@@ -50,8 +51,8 @@ start: restore it (below) or take it out of quarantine.
 
 **If the game says `IFORCE2o.dll` was not found,** the stand-in is in the game folder without the original beside it. Put the original `IFORCE2.dll` back, 61,440 bytes, then run `install.cmd`.
 
-To change your rows, edit `weapon-rows.txt` in the game folder with any text editor. Each time the game starts, the stand-in writes eight lines to `weapon-patch.log` beside it: how many weapons it added or why it added none, such as
-`weapon-rows.txt line 3: family is not 0..14`, then whether it reads the turrets' `PITCH`, then whether `ECM_HIDE` is on, then whether `FLYOUT_HEALTH_DECIMALS` is, then whether `FLYOUT_IGNORE_OWN` is, then whether `MORE_SKINS` is, then whether the critical-hit crash fix is in, then whether the one for vehicles' lasers is.
+To change your rows, edit `weapon-rows.txt` in the game folder with any text editor. Each time the game starts, the stand-in writes nine lines to `weapon-patch.log` beside it: how many weapons it added or why it added none, such as
+`weapon-rows.txt line 3: family is not 0..14`, then whether it reads the turrets' `PITCH`, then whether `ECM_HIDE` is on, then whether `FLYOUT_HEALTH_DECIMALS` is, then whether `FLYOUT_IGNORE_OWN` is, then whether `MORE_SKINS` is, then whether the critical-hit crash fix is in, then whether the one for vehicles' lasers is, then whether the one for TAG-type weapons is.
 
 **A line in `weapon-patch-settings.txt` it doesn't know** (a setting from a newer version, or a misspelled one; the
 names are in capitals) is skipped, and the log says so before the `ECM_HIDE` line, with its line number:
@@ -261,6 +262,29 @@ mov ecx,[eax+0x80]; jecxz 0x4b4412; mov edx,[ecx]; call [edx+0x9c]; fcom dword [
 original goes on for a mech at or below half heat. As with the critical hits' fix, it does so on any exe at 0x400000
 whose bytes there, and the code they lead to, are as 1.2 has them; otherwise its log says so and the code is as in the
 original. The patched copy doesn't have it.
+
+### The crash when a TAG-type weapon's sound can't play (always on)
+
+A weapon whose `IMPACT` has `DESIGNATE` (of the game's own, only TAG) changes the pitch of its `FLYOUT` sound as it
+fires. When that sound isn't playing, the original crashes with an access violation at `Mech3.exe+0x16f280`, the moment
+the weapon fires, whoever fires it. TAG's own sound always plays, unless Windows gives the game no sound at all. In a
+mod, any of these sets it off:
+
+- the weapon's `FLYOUT` has no `SOUND`, or names one that isn't in `sounds.zrd` or whose .wav is missing;
+- its sound is `3D` but not `LOOPED`, and the shot is farther from you than the sound's `RANGE`. So it may crash in one
+  try and not in the next, by where a computer's mech is when it fires;
+- its sound is a `QUEUE` one.
+
+From v1.7.1 the stand-in fixes it, always, with no setting: the weapon fires without the pitch change. A sound that
+plays is unchanged. If you can't use the stand-in, give the weapon a `LOOPED` sound that exists, such as TAG's
+`wep_slaser_on`. It changes nothing on disk.
+
+How: the beam's start (0x581230) keeps what 0x56e7e0 gives for its sound, 0 when nothing plays, and hands it to 0x56f280,
+which reads its +4 without a test. The beam's frame (0x581ce1, 0x581d9c) does the same; its stop (0x581400) tests for 0
+already. The stand-in replaces the 17 bytes from 0x56f280 with `push esi; push edi; jecxz 0x56f299; mov eax,[ecx+4];
+test eax,eax; jne 0x56f299` and six `nop`s, 0x56f299 being where the function already gives up with -1; no caller reads
+that. As with the other two fixes, it does so on any exe at 0x400000 whose bytes there, and the 16 after them, are as 1.2
+has them; otherwise its log says so and the code is as in the original. The patched copy doesn't have it.
 
 ### Building it yourself
 
@@ -929,6 +953,14 @@ As of 2026-11-05:
   the fix they are a dry, cold mech's. Any one of the 53 bytes, or of those it relies on past them, that differs leaves
   the code as in the original, with the weapons and the critical hits' fix still in. 16 deliberate breaks were all
   caught. Not yet run on a real game.
+- **The TAG-type weapons' crash fix (2026-12-31), in the emulator with the built DLL:** the 17 bytes at 0x56f280 become
+  the new ones, nothing else in the exe changes, and the code pages go back to read-and-execute. A made-up `DESIGNATE`
+  beam's start and stop run whole, and its frame's two pitch changes, through the game's own sound code with a stand-in
+  for Windows' sound buffer. With no sound, one not loaded, one queued, one not looped out of earshot, and no sound
+  system, the unpatched exe crashes at 0x56f280 and the fixed one runs on to the stop; a beam whose sound plays, and
+  the function alone over 90 cases, do as the unpatched exe's. Any one of the 17 bytes, or of the 16 after, that
+  differs leaves the code as in the original, with the other fixes still in. 13 deliberate breaks were all caught, the
+  five that change the new bytes by the runs too. Not yet run on a real game.
 - **The settings file's lines (2026-12-20, 1.6.1), in the emulator with the built DLL:** a modder's real file
   (the ECM notes, then `ECM_HIDE 400`, `FLYOUT_HEALTH_DECIMALS`, `FLYOUT_IGNORE_OWN` and `MORE_SKINS 20`) turned
   every setting off with 1.5.0's released DLL (its log: line 13 is not a setting it knows), and keeps all four on
