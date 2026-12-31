@@ -26,6 +26,7 @@ Made with AI assistance, by Claude.
 | A turret's `PITCH` | read | ignored |
 | A decimal `FLYOUT_HEALTH` (`FLYOUT_HEALTH_DECIMALS`) | read | read as a whole number, as the original |
 | More than 8 skins for the AI, Instant Action and the lobby (`MORE_SKINS`) | read | 8, as the original |
+| A voice that names the vehicle, turret or object you target (`vehicle_bulldog` in `sounds.zrd`) | played | never, as the original |
 | The crash on a critical hit after an arm with hand weapons is lost | fixed | as in the original |
 | The crash when a vehicle armed with a laser (a mod's `vehicle.zrd`) fires | fixed | as in the original |
 | The crash when a TAG-type weapon (`DESIGNATE`) fires and its sound can't play | fixed | as in the original |
@@ -51,8 +52,8 @@ start: restore it (below) or take it out of quarantine.
 
 **If the game says `IFORCE2o.dll` was not found,** the stand-in is in the game folder without the original beside it. Put the original `IFORCE2.dll` back, 61,440 bytes, then run `install.cmd`.
 
-To change your rows, edit `weapon-rows.txt` in the game folder with any text editor. Each time the game starts, the stand-in writes nine lines to `weapon-patch.log` beside it: how many weapons it added or why it added none, such as
-`weapon-rows.txt line 3: family is not 0..14`, then whether it reads the turrets' `PITCH`, then whether `ECM_HIDE` is on, then whether `FLYOUT_HEALTH_DECIMALS` is, then whether `FLYOUT_IGNORE_OWN` is, then whether `MORE_SKINS` is, then whether the critical-hit crash fix is in, then whether the one for vehicles' lasers is, then whether the one for TAG-type weapons is.
+To change your rows, edit `weapon-rows.txt` in the game folder with any text editor. Each time the game starts, the stand-in writes ten lines to `weapon-patch.log` beside it: how many weapons it added or why it added none, such as
+`weapon-rows.txt line 3: family is not 0..14`, then whether it reads the turrets' `PITCH`, then whether `ECM_HIDE` is on, then whether `FLYOUT_HEALTH_DECIMALS` is, then whether `FLYOUT_IGNORE_OWN` is, then whether `MORE_SKINS` is, then whether the critical-hit crash fix is in, then whether the one for vehicles' lasers is, then whether the one for TAG-type weapons is, then whether the target voices are.
 
 **A line in `weapon-patch-settings.txt` it doesn't know** (a setting from a newer version, or a misspelled one; the
 names are in capitals) is skipped, and the log says so before the `ECM_HIDE` line, with its line number:
@@ -222,6 +223,75 @@ launch), a team's colour is its team number and so a bit of a 32-bit mask, and t
 (0x497824) only runs outside team play, where every colour is free, so it always takes 1. It works on the exes it
 adds rows to, with or without weapon rows; on any other, or if any byte it relies on differs, its log says so and
 skins work as in the original. The patched copy doesn't read it.
+
+### A voice that names the target (always on)
+
+When you target a mech, the game plays the sound named after it in `sounds.zrd`, `mech_annihilator` for an Annihilator.
+All of them ship as the same "targeting" voice, and a mod can give each its own. For anything that isn't a mech the
+original looks for nothing. From v1.8.0 the stand-in looks for a sound named after it:
+
+| You target | The sound it looks for | Examples |
+|---|---|---|
+| a vehicle | `vehicle_` and its type, the name it has in `vehicle.zrd` | `vehicle_bulldog`, `vehicle_apc`, `vehicle_ttruck`, `vehicle_harasser`, `vehicle_striker`, `vehicle_mobilehq` (a mobile field base), and a type a mod adds: `vehicle_myrmidon` |
+| a turret | `turret_` and its name in the world, or the start of it | `turret_tur_srm` for every SRM turret, `turret_tur_srm02` for that one, `turret_choppr` for every helicopter (the game counts them as turrets) |
+| a building or another object in `targets.zrd` | `object_` and its name in the world, or the start of it | `object_hex` for `hex02` to `hex05`, `object_hex02` for that one |
+
+For turrets and objects the longest name that fits wins, so one sound can do for a whole kind and a single gun can still
+have its own. The names in `aiTurrets.zrd` work that way too, so any name in its `TURRET` list, with `turret_` before it,
+is a sound for all the turrets of that entry. A turret made with the page has the name the page gave it:
+`turret_lastower01_t1`, or `turret_lastower` for both of c1's laser towers. (The tower itself is an object with its own
+health: targeting it, not its gun, asks for `object_lastower01`.) A vehicle's type has to fit whole. Capitals count.
+
+To add them:
+
+1. Unpack `sounds.zrd` from the `reader.zbd` in the game's `zbd` folder, the way you did for the mechs' sounds.
+2. In `SETS`, find the set `mech`, where `mech_annihilator` is, and add yours beside it. It has to be in that set, or
+   another one the mission loads. An entry for a vehicle and one for a turret, whole:
+
+       [
+         "vehicle_bulldog",
+         "targ2bulldog.wav",
+         "VOICE",
+         "QUEUE",
+         null,
+         "SUBTITLE",
+         [
+           "MSG_VEHICLE_BULLDOG"
+         ]
+       ],
+       [
+         "turret_lastower",
+         "targ2lasertower.wav",
+         "VOICE",
+         "QUEUE",
+         null,
+         "SUBTITLE",
+         [
+           "MSG_TGT_LASER_TOWER"
+         ]
+       ]
+
+   Mind the commas between entries. The subtitle is a name in `Mech3Msg.dll`; the game has `MSG_VEHICLE_BULLDOG`,
+   `_APC`, `_TRUCK`, `_HARASSER` and `_STRIKER`. With no message for yours, leave out `"SUBTITLE"` and the list after it.
+3. Put the .wav where your mechs' are: in the game's `zbd` folder as a loose file, or in `soundsH.zbd` and `soundsL.zbd`.
+4. Pack `sounds.zrd` back into `reader.zbd`.
+
+It plays just as a mech's does: only for your own new target, once, at the same volume, in the queue when the entry says
+`QUEUE`. Targeting the same thing again plays nothing. With no entry for a target, or its .wav missing, nothing plays, as
+in the original; the game's own `sounds.zrd` has no name that begins with `vehicle_`, `turret_` or `object_`. Mechs are as before.
+
+**Multiplayer:** only your own game plays it, and nothing is sent. The game loads no turrets there, and its own
+multiplayer maps have no vehicles but c1's two field bases, so there is little to hear. **Pirate's Moon** isn't supported (the
+stand-in leaves its exe alone), and there the mechs can't have their own either: its program plays one sound,
+`mech_targeting`, for every mech, so `mech_<name>` entries are never looked for.
+
+How: the player's mech setting its target (0x41d890) turns the HUD's target on (0x441780, called at 0x41d906), then plays
+the target's mech's sound. The stand-in redirects that call: the same function, then, for a target that is no mech, the
+entity's class by the casts the game itself uses (vt+0x48 a turret, vt+0x40 then +0xec a vehicle, vt+0x60 then +0xdc a
+target), its node's name, the game's lookup of a loaded sound (0x56f6f0) and the call the mech's sound goes through
+(0x4e6d80). It looks each time, so nothing is kept from one mission to the next. It does so on any exe at 0x400000 whose
+bytes there, and in what it uses, are as 1.2 has them; otherwise its log says so and the code is as in the original. The
+patched copy doesn't have it.
 
 ### The crash on a critical hit after an arm is lost (always on)
 
@@ -877,7 +947,7 @@ world, in Node and in a headless Chrome.
   rows they get 152 bytes, about 11 characters each. It says so if they don't fit.
 - Insert or reorder rows.
 - Add a new family.
-- Add new models or sounds: a weapon uses what the game already has.
+- Add new models or sounds to a weapon: it uses what the game already has.
 - Use a `DESC` or `MILITARY_NAME` that `Mech3Msg.dll` doesn't know: the patcher, `install` and `check` refuse it, because the game would read
   it as a null name. Leave `DESC` out and the HUD shows the key.
 
@@ -964,6 +1034,14 @@ As of 2026-11-05:
   the function alone over 90 cases, do as the unpatched exe's. Any one of the 17 bytes, or of the 16 after, that
   differs leaves the code as in the original, with the other fixes still in. 13 deliberate breaks were all caught, the
   five that change the new bytes by the runs too. Not yet run on a real game.
+- **The target voices (2026-12-31), in the emulator with the built DLL:** the four bytes of the call at 0x41d906 change,
+  nothing else in the exe does, and the code pages go back to read-and-execute. The game's own set-target function is run
+  on made-up entities with the exe's own class tables: vehicles, field bases, turrets, `targets.zrd` objects, a command
+  marker and a plain target, 36 names (a copied type, page-made turrets, the longest name a node takes, one with no end,
+  none), in both of the game's sound systems. Each plays the sound it should, with the volume, place and subtitle call a
+  mech's gets, and the unpatched exe plays nothing. A mech, another mech's target, no HUD, no target, the sound system
+  closed and no such sounds do as in the unpatched exe. Any one of 55 bytes sampled from those it relies on that differs
+  leaves the code as in the original, with the other fixes still in. 30 deliberate breaks were all caught. Not yet run on a real game.
 - **The settings file's lines (2026-12-20, 1.6.1), in the emulator with the built DLL:** a modder's real file
   (the ECM notes, then `ECM_HIDE 400`, `FLYOUT_HEALTH_DECIMALS`, `FLYOUT_IGNORE_OWN` and `MORE_SKINS 20`) turned
   every setting off with 1.5.0's released DLL (its log: line 13 is not a setting it knows), and keeps all four on

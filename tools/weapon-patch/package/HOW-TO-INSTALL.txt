@@ -19,4 +19,6 @@ computer's mechs, Instant Action and the multiplayer lobby use more than 8 skins
 The patch also fixes the original game's crash on a critical hit after a mech has lost an arm with weapons in its
 hand, its crash when a vehicle that a mod gave a laser fires, and its crash when a TAG-type weapon fires and its
 sound can't play. Those fixes are always on, need no setting, and change nothing else.
+From 1.8.0 a voice can name the vehicle, turret or object you target, once your sounds.zrd has a sound for it, such
+as vehicle_bulldog. Without one nothing changes. README.md says how, under "A voice that names the target".
 README.md has the rest, including the warnings.
