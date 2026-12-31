@@ -2,12 +2,12 @@
 // LIMITS / PITCH in aiTurrets.zrd, hides an ECM mech from its enemies' sensors beyond ECM_HIDE metres, reads a
 // decimal FLYOUT_HEALTH as a decimal, keeps a shooter's shots off its own shootable ones, and gives the AI, Instant
 // Action and the lobby more than 8 skins (all four in weapon-patch-settings.txt), and fixes the crash on a critical
-// hit after an arm with hand weapons is lost and the one when a vehicle fires a laser, leaving Mech3.exe untouched on
-// disk. Its exports forward to the renamed original (iforce2_proxy.def). See ../README.md.
+// hit after an arm with hand weapons is lost, the one when a vehicle fires a laser and the one when a designator beam's
+// sound can't play, leaving Mech3.exe untouched on disk. Its exports forward to the renamed original (iforce2_proxy.def). See ../README.md.
 //
 // It runs before the game's entry point. Whatever goes wrong, it changes nothing, writes why to
 // weapon-patch.log beside it (a line each for the weapons, the turrets, ECM, FLYOUT_HEALTH, FLYOUT_IGNORE_OWN,
-// MORE_SKINS, critical hits and vehicles' lasers), and lets the game run as it is: it never fails the load.
+// MORE_SKINS, critical hits, vehicles' lasers and designator beams), and lets the game run as it is: it never fails the load.
 #include <windows.h>
 
 #define IMAGE 0x400000u
@@ -1219,6 +1219,42 @@ static void apply_beam(void) {
   log_line("vehicles' lasers: a vehicle's laser fires and recharges without a mech's part and heat (the crash fix)", 0, NULL);
 }
 
+// ---- the crash when a designator beam's sound can't play: the pitch of a playing sound (0x56f280), always on ----
+
+// A DESIGNATE beam (TAG) sets its FLYOUT sound's pitch at its start and in its frame (0x581272, 0x581ce1, 0x581d9c)
+// with whatever 0x56e7e0 gave, null when nothing plays. The new bytes give null the function's own -1 (README).
+#define PITCH_SITE 0x56f280u
+#define PITCH_LEN 17u
+#define PITCH_END 0x56f2a1u  // past the last byte it checks
+
+static const BYTE PITCH_OLD[PITCH_LEN] = {0x8b, 0x41, 0x04, 0x56, 0x85, 0xc0, 0x57, 0x74, 0x08,
+                                          0x83, 0xc8, 0xff, 0x5f, 0x5e, 0xc2, 0x04, 0x00};
+// push esi; push edi; jecxz 0x56f299; mov eax,[ecx+4]; test eax,eax; jne 0x56f299; nop x6
+static const BYTE PITCH_NEW[PITCH_LEN] = {0x56, 0x57, 0xe3, 0x15, 0x8b, 0x41, 0x04, 0x85, 0xc0,
+                                          0x75, 0x0e, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
+// mov edx,[ecx+0x2c]; cmp [edx],0; je 0x56f2a1; 0x56f299: or eax,-1; pop edi; pop esi; ret 4
+static const BYTE PITCH_NEXT[16] = {0x8b, 0x51, 0x2c, 0x83, 0x3a, 0x00, 0x74, 0x08,
+                                    0x83, 0xc8, 0xff, 0x5f, 0x5e, 0xc2, 0x04, 0x00};
+
+static void apply_pitch(void) {
+  DWORD at[PITCH_LEN], value[PITCH_LEN], i, n = 0;
+  BYTE sizes[PITCH_LEN];
+  if (!image_covers(PITCH_END) || !bytes_are(PITCH_SITE, PITCH_OLD, PITCH_LEN) ||
+      !bytes_are(PITCH_SITE + PITCH_LEN, PITCH_NEXT, sizeof PITCH_NEXT)) {
+    log_line("designator beams: no changes: the code differs from Mech3.exe 1.2's", 0, NULL);
+    return;
+  }
+  for (i = 0; i + 4 <= PITCH_LEN; i += 4, n++)
+    at[n] = PITCH_SITE + i, value[n] = *(const DWORD UNALIGNED*)(PITCH_NEW + i), sizes[n] = 4;
+  at[n] = PITCH_SITE + i, value[n] = PITCH_NEW[i], sizes[n++] = 1;
+  if (!write_sites(at, value, sizes, n)) {
+    log_line("designator beams: no changes: can't change the exe's page protection", 0, NULL);
+    return;
+  }
+  FlushInstructionCache(GetCurrentProcess(), NULL, 0);
+  log_line("designator beams: a TAG-type beam whose sound can't play fires without it (the crash fix)", 0, NULL);
+}
+
 static void apply(void) {
   Settings st;
   if (known_exe()) {
@@ -1234,6 +1270,7 @@ static void apply(void) {
   }
   apply_crit();
   apply_beam();
+  apply_pitch();
 }
 
 BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {

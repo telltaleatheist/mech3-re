@@ -8,7 +8,8 @@ FLYOUT_HEALTH load run on made-up values, with the line and without. Then FLYOUT
 redirected calls run on made-up definitions and shots. Then MORE_SKINS: the settings line, the names checked in a made-up
 Mech3Msg.dll, and the AI's cap, Instant Action's clamp, the lobby's colour list and its three names run. Then the
 critical-hit crash fix: CriticalPick's part loop run on
-made-up weapons, against the unpatched exe's.
+made-up weapons, against the unpatched exe's. Then the vehicles' lasers, and a designator beam's whole start, frame and
+stop with sounds that play and sounds that can't.
 
     python tools/weapon-patch/test_proxy.py [--base OTHER.exe] [--breaks WORD]
 
@@ -82,7 +83,11 @@ class Proxied(t.Machine):
             self.prot[page] = RX
         self.before = cpu.read(TEXT[0], TEXT[1])
         self.load(dll)
-        # The line of the vehicles' lasers, written last, is kept apart: check_beam and unchanged() check it and its ranges.
+        # The designator beams' line, written last, is kept apart: check_pitch and unchanged() check it and its range.
+        self.pitch_log, cut = None, self.log.rfind(PITCH_PREFIX)
+        if cut >= 0 and self.log[cut - 2:cut] in (b'', b'\r\n'):
+            self.pitch_log, self.log = self.log[cut:].removesuffix(b'\r\n'), self.log[:cut]
+        # So is the line of the vehicles' lasers, written just before it: check_beam and unchanged() check it and its ranges.
         self.beam_log, cut = None, self.log.rfind(BEAM_PREFIX)
         if cut >= 0 and self.log[cut - 2:cut] in (b'', b'\r\n'):
             self.beam_log, self.log = self.log[cut:].removesuffix(b'\r\n'), self.log[:cut]
@@ -195,9 +200,10 @@ class Proxied(t.Machine):
         return self.cpu.read(TEXT[0], TEXT[1])
 
     def changed(self):
-        """Each changed code byte, outside the two crash fixes' ranges and the skins' sites."""
+        """Each changed code byte, outside the crash fixes' ranges and the skins' sites."""
         return [i + TEXT[0] for i, (x, y) in enumerate(zip(self.before, self.after())) if x != y
-                and i + TEXT[0] not in CRIT_REL and i + TEXT[0] not in BEAM_REL and i + TEXT[0] not in SKIN_REL]
+                and i + TEXT[0] not in CRIT_REL and i + TEXT[0] not in BEAM_REL and i + TEXT[0] not in PITCH_REL
+                and i + TEXT[0] not in SKIN_REL]
 
     def skin_bytes(self):
         return {a: self.cpu.read(a, 1)[0] for a in sorted(SKIN_REL)}
@@ -218,6 +224,14 @@ class Proxied(t.Machine):
         old = [self.before[a - TEXT[0]:a - TEXT[0] + len(new)] for a, new in BEAM_NEW.items()]
         return 'off' if got == (BEAM_OFF_LINE, *old) else repr((got[0], *(x.hex() for x in got[1:])))
 
+    def pitch_state(self):
+        """The designator beams' line and range: 'on', 'off', or what they hold."""
+        got = (self.pitch_log, self.cpu.read(PITCH, len(PITCH_NEW)))
+        if got == (PITCH_ON_LINE, PITCH_NEW):
+            return 'on'
+        old = self.before[PITCH - TEXT[0]:PITCH - TEXT[0] + len(PITCH_NEW)]
+        return 'off' if got == (PITCH_OFF_LINE, old) else repr((got[0], got[1].hex()))
+
     def text_perms(self):
         return {(s, e, p) for s, e, p in self.cpu.uc.mem_regions() if s < TEXT[0] + TEXT[1] and e >= TEXT[0]
                 and not (s == t.IMAGE_BASE and e < TEXT[0])}
@@ -226,10 +240,11 @@ class Proxied(t.Machine):
 def unchanged(m, what, want_log, turrets=False, crit=True):
     """No weapons added. turrets: the exe is one the stand-in knows, so the turret call is redirected all the same
     and the log has the turrets' line after the weapons'; else nothing changes and the log is one line. crit: the
-    critical-hit fix and the vehicles' lasers' are in all the same; else each says no changes."""
+    critical-hit fix, the vehicles' lasers' and the designator beams' are in all the same; else each says no changes."""
     out = t.fails(f'{what}: DllMain', m.main_result, 1)
     out += t.fails(f'{what}: the critical-hit fix', m.crit_state(), 'on' if crit else 'off')
     out += t.fails(f"{what}: the vehicles' lasers' fix", m.beam_state(), 'on' if crit else 'off')
+    out += t.fails(f"{what}: the designator beams' fix", m.pitch_state(), 'on' if crit else 'off')
     changed = [a for a in m.changed() if not (turrets and a in TURRET_REL)]
     if changed:
         out.append(f'{what}: the exe changed at {changed[0]:#x}')
@@ -1776,12 +1791,190 @@ def check_beam(base_bytes, dll):
     return out
 
 
+# ---- the crash when a designator beam's sound can't play (iforce2_proxy.c, designator beams; README, the crash fix) ----
+
+PITCH = 0x56f280
+PITCH_NEW = bytes.fromhex('5657e3158b410485c0750e909090909090')
+PITCH_REL = frozenset(range(PITCH, PITCH + len(PITCH_NEW)))
+PITCH_SITES = range(0x56f291, 0x56f2a1)
+PITCH_PREFIX = pi.MARKER + b': designator beams: '
+PITCH_ON_LINE = PITCH_PREFIX + b"a TAG-type beam whose sound can't play fires without it (the crash fix)"
+PITCH_OFF_LINE = PITCH_PREFIX + b"no changes: the code differs from Mech3.exe 1.2's"
+BEAM_STOP = 0x581400
+LOOPED, IS_3D, LOADED, VOICE_FLAG, QUEUED = 1, 4, 8, 0x10, 0x200
+EARSHOT = 100.0
+# The buffer's methods the two sound systems call: offset, arguments with the buffer.
+BUFFER = {0: {0x20: 2, 0x24: 2, 0x30: 4, 0x34: 2, 0x3c: 2, 0x40: 2, 0x44: 2, 0x48: 1, 0x50: 1},
+          1: {0x34: 2, 0x38: 1, 0x48: 2, 0x50: 4, 0x80: 4, 0xa0: 2, 0xa8: 2, 0xb0: 2, 0xd0: 2, 0xe0: 2}}
+
+
+def sound_system(m, mode, opened=True, voices=True):
+    """zSound as a mission has it, the listener at the origin; each call to a buffer noted in m.heard."""
+    cpu = m.cpu
+    if not hasattr(m, 'buffers'):
+        m.heard, m.buffers, m.hr = [], {}, 0
+        for k, methods in BUFFER.items():
+            table = m.new(0x100)
+            for at, args in methods.items():
+                def method(c, at=at, args=args):
+                    asks = at in (0x20, 0x24, 0xe0)  # the frequency or the status, through a pointer: 22050 Hz, stopped
+                    m.heard.append((at, *(c.arg(i) for i in range(1, 1 if asks else args))))
+                    if asks:
+                        c.u32(c.arg(1), 22050 if at == 0x20 else 0)
+                    return m.hr if at in (0x44, 0xa8) else 0
+                cpu.stub_import(table + at, method, pop_bytes=4 * args)
+            m.buffers[k] = m.new(0x10)
+            cpu.u32(m.buffers[k], table)
+        cpu.stub_function(0x574af0, lambda c: 0, pop_bytes=4)  # the DirectSound error's report
+        cpu.stub_function(0x49bfd0, lambda c: 0)  # a warning: the beam has no light here
+        for at in (0x72be80, 0x72c4c0):  # the lists' free nodes, the queue
+            cpu.call(0x555e50)
+            cpu.u32(at, m.eax())
+        volume = m.new(4)
+        cpu.u32(volume, f2u(1.0))
+        cpu.u32(0x72c4a0, volume), cpu.u32(0x72c494, 0), cpu.u32(0x72c444, 1), cpu.u32(0x9a0ebc, 0)
+    cpu.u32(0x72c2c0, 1), cpu.u32(0x72c2c4, opened), cpu.u32(0x72c2cc, mode), cpu.u32(0x72c4a4, voices)
+    m.heard.clear()
+
+
+def made_sound(m, mode, flags):
+    """A sound with its own buffer: heard to EARSHOT, 20,000 to 90,000 Hz."""
+    cpu, s = m.cpu, m.new(0xd0)
+    cpu.u32(s + 0xc, flags), cpu.u32(s + 0x18, f2u(1.0)), cpu.u32(s + 0x1c, f2u(10.0)), cpu.u32(s + 0x20, f2u(EARSHOT))
+    cpu.u32(s + 0x24, f2u(90000.0)), cpu.u32(s + 0x28, f2u(20000.0)), cpu.u32(s + 0x2c, f2u(100.0))
+    cpu.u32(s + 0x54, m.buffers[mode])
+    return s
+
+
+def tag_beam(m, mode, flags, away, opened=True, voices=True):
+    """A DESIGNATE beam away metres from the listener, whole: its start, a frame on the ground and one on open sky (from
+    the length's test on, 0x581cb6 and 0x581d88), its stop. flags: its FLYOUT sound's, or None for no sound. What each
+    did to the buffer, and whether the start got a voice; or 'crashed at' the step."""
+    cpu = m.cpu
+    sound_system(m, mode, opened, voices)
+    d, b, muzzle, ahead = m.new(0x200), m.new(0x150), m.new(12), m.new(12)
+    cpu.u32(d + 0x6c, 0x1000), cpu.u32(d + 0x44, f2u(1.0))
+    cpu.u32(d + 0x108, 0 if flags is None else made_sound(m, mode, flags))
+    cpu.u32(muzzle, f2u(away)), cpu.u32(ahead + 8, f2u(-1.0))
+    cpu.u32(b + 8, d), cpu.u32(b + 0x20, muzzle), cpu.u32(b + 0x24, ahead)
+    regs = {UC_X86_REG_ESI: b, UC_X86_REG_EBP: d, UC_X86_REG_EDX: 0, UC_X86_REG_EAX: 0}
+    cpu.uc.reg_write(UC_X86_REG_FPTAG, 0xffff)
+    did = []
+    for step in ('start', 'ground', 'sky', 'stop'):
+        m.heard.clear()
+        try:
+            if step == 'start':
+                cpu.call(BEAM_START, ecx=b)
+                did.append(m.r32(b + 0x14) != 0)
+            elif step == 'ground':
+                cpu.u32(b + 0x2c, f2u(0.75)), cpu.u32(0x72c52c, f2u(0.25))
+                run_to(m, 0x581cb6, 0x581d33, regs)
+            elif step == 'sky':
+                run_to(m, 0x581d88, 0x581dab, regs)
+            else:
+                cpu.call(BEAM_STOP, ecx=b)
+        except UcError:
+            return f'crashed at {step}, {cpu.uc.reg_read(UC_X86_REG_EIP):#x}'
+        did.append(tuple(m.heard))
+    did.append((u2f(m.r32(b + 0x2c)), m.r32(d + 0x7c), cpu.uc.reg_read(UC_X86_REG_FPTAG)))
+    return did
+
+
+def run_to(m, start, until, regs):
+    uc = m.cpu.uc
+    uc.reg_write(UC_X86_REG_ESP, STACK_TOP - 0x2000)
+    for r, v in regs.items():
+        uc.reg_write(r, v)
+    uc.emu_start(start, until, count=100_000)
+    if uc.reg_read(UC_X86_REG_EIP) != until or uc.reg_read(UC_X86_REG_ESP) != STACK_TOP - 0x2000:
+        raise ValueError(f'{start:#x} lost its way')
+
+
+def set_pitch(m, mode, pitch, kind=0, sound_kind=0, buffer=True, hr=0, voice=True):
+    """0x56f280 alone: eax, what the buffer got, the registers it keeps, the x87's tags; or 'crashed'."""
+    cpu, uc = m.cpu, m.cpu.uc
+    sound_system(m, min(mode, 1))
+    s = made_sound(m, min(mode, 1), LOADED)
+    cpu.u32(0x72c2cc, mode)
+    cpu.u32(s, sound_kind), cpu.u32(s + 0x50, kind), cpu.u32(s + 0x78, s)
+    if not buffer:
+        cpu.u32(s + 0x54, 0)
+    m.hr = hr
+    kept = (UC_X86_REG_EBX, UC_X86_REG_ESI, UC_X86_REG_EDI, UC_X86_REG_EBP)
+    for i, r in enumerate(kept):
+        uc.reg_write(r, 0x1111 * (i + 1))
+    uc.reg_write(UC_X86_REG_FPTAG, 0xffff)
+    try:
+        cpu.call(PITCH, ecx=s + 0x4c if voice else 0, stack_args=(f2u(pitch),))
+    except UcError:
+        return 'crashed'
+    finally:
+        m.hr = 0
+    return (m.eax(), tuple(m.heard), [uc.reg_read(r) for r in kept], uc.reg_read(UC_X86_REG_ESP) - STACK_TOP,
+            uc.reg_read(UC_X86_REG_FPTAG))
+
+
+# A FLYOUT sound that gives no voice: its flags, metres from the listener, the sound system open, its voices on.
+NO_VOICE = {'no sound': (None, 5.0), 'not loaded': (LOOPED | IS_3D, 5.0), 'queued': (LOADED | IS_3D | QUEUED, 5.0),
+            'the sound system closed': (LOOPED | IS_3D | LOADED, 5.0, False),
+            'a voice with voices off': (LOOPED | LOADED | VOICE_FLAG, 5.0, True, False)}
+
+
+def check_pitch(base_bytes, dll):
+    out = []
+    m = Proxied(base_bytes, dll, [PPC])
+    out += t.fails("the designator beams' fix", m.pitch_state(), 'on')
+    out += protections(m, "the designator beams' fix")
+    plain = t.Machine(base_bytes)
+    # The function with a voice: as the original.
+    for mode in (0, 1, 2):
+        for case in ({}, {'kind': 1}, {'sound_kind': 1}, {'buffer': False}, {'hr': 0x8878001e}):
+            for pitch in (0.0, 0.25, 1.0, -1.0, 2.0, float('nan')):
+                got, want = (set_pitch(x, mode, pitch, **case) for x in (m, plain))
+                out += t.fails(f'the pitch {pitch}, mode {mode}, {case}', got, want)
+    out += t.fails('a quarter of the range', set_pitch(plain, 0, 0.25)[:2], (1, ((0x44, 37500),)))
+    # A beam whose sound plays: as the original, start to stop.
+    near, far = (LOADED | IS_3D, 5.0), (LOADED | IS_3D, EARSHOT + 1)
+    for mode in (0, 1):
+        for what, case in {'looped': (LOOPED | near[0], 5.0), 'looped, out of earshot': (LOOPED | far[0], far[1]),
+                           'not looped': near, 'not 3D, far away': (LOADED, far[1]),
+                           **({'not looped, out of earshot, hardware 3D': far} if mode else {})}.items():
+            got, want = (tag_beam(x, mode, *case) for x in (m, plain))
+            out += t.fails(f'a beam, sound {what}, mode {mode}', got, want)
+            hz = [c[1] for x in want[1:4] for c in x if c[0] == (0xa8 if mode else 0x44)]
+            out += t.fails('the same: a voice, its pitch on the ground and on the sky', (want[0], hz[-2:]),
+                           (True, [f2u(550.0) if mode else 55000, f2u(200.0) if mode else 20000]))
+    # A beam whose sound can't: the original crashes at its start; fixed, it runs with nothing sent to the buffer's pitch.
+    for mode in (0, 1):
+        for what, case in {**NO_VOICE, **({} if mode else {'not looped, out of earshot': far})}.items():
+            what = f'a beam, {what}, mode {mode}'
+            out += t.fails(f'the original, {what}', tag_beam(t.Machine(base_bytes), mode, *case), 'crashed at start, 0x56f280')
+            got = tag_beam(m, mode, *case)
+            out += t.fails(what, (got[0], got[2:]), (False, [(), (), (), (0.0, 0, 0xffff)]))
+            out += t.fails(f'{what}: the pitch', [c for c in got[1] if c[0] in (0x44, 0xa8)], [])
+    for mode in (0, 1, 2):
+        out += t.fails(f'the original, no voice, mode {mode}', set_pitch(t.Machine(base_bytes), mode, 0.5, voice=False), 'crashed')
+        out += t.fails(f'no voice, mode {mode}', set_pitch(m, mode, 0.5, voice=False),
+                       (0xffffffff, (), [0x1111, 0x2222, 0x3333, 0x4444], -0x1000, 0xffff))
+    # Any one byte it relies on different: the range left alone, the rest as usual.
+    for site in (*sorted(PITCH_REL), *PITCH_SITES):
+        def edit(cpu, site=site):
+            cpu.write(site, bytes([cpu.read(site, 1)[0] ^ 1]))
+        e = Proxied(base_bytes, dll, [PPC], edit=edit)
+        what = f'designator beams site {site:#x} different'
+        out += t.fails(f'{what}: the fix', e.pitch_state(), 'off')
+        out += t.fails(f"{what}: the vehicles' lasers' fix", e.beam_state(), 'on')
+        out += t.fails(f'{what}: the weapons', e.log.split(b'\r\n')[0], pi.MARKER + b': weapons in the lab: 38')
+    return out
+
+
 def suite(base_bytes, dll):
     out = check_exports(dll)
     out += check_skins(base_bytes, dll)
     out += check_settings(base_bytes, dll)
     out += check_crit(base_bytes, dll)
     out += check_beam(base_bytes, dll)
+    out += check_pitch(base_bytes, dll)
     out += check_turrets(base_bytes, dll)
     out += check_ecm(base_bytes, dll)
     out += check_flyout(base_bytes, dll)
@@ -1969,6 +2162,19 @@ BREAKS = COUNT_BREAKS + [
     ('BEAM: the shot\'s last byte not written', 'at[n] = SHOT_SITE + i, value[n] = SHOT_NEW[i], sizes[n++] = 1;', 'at[n] = SHOT_SITE + i, value[n] = 0, sizes[n++] = 1;'),
     ('BEAM: the last changed recharge bytes not written', 'for (i = 0; i < HEAT_LEN; i += 4, n++)', 'for (i = 0; i + 8 < HEAT_LEN; i += 4, n++)'),
     ('BEAM: the line lost', 'log_line("vehicles\' lasers: a vehicle\'s laser fires and recharges without a mech\'s part and heat (the crash fix)", 0, NULL);', ''),
+    ('TAG left out', '  apply_pitch();\n', '\n'),
+    ('TAG: the image unchecked', '!image_covers(PITCH_END) || ', ''),
+    ('TAG: the old bytes unchecked', '!bytes_are(PITCH_SITE, PITCH_OLD, PITCH_LEN) ||\n', '\n'),
+    ('TAG: the last old byte unchecked', 'PITCH_OLD, PITCH_LEN)', 'PITCH_OLD, PITCH_LEN - 1)'),
+    ('TAG: the code after unchecked', '      !bytes_are(PITCH_SITE + PITCH_LEN, PITCH_NEXT, sizeof PITCH_NEXT)', '      0'),
+    ('TAG: the last byte after unchecked', 'sizeof PITCH_NEXT)', 'sizeof PITCH_NEXT - 1)'),
+    ('TAG: no voice still read', '0x56, 0x57, 0xe3, 0x15, 0x8b', '0x56, 0x57, 0x90, 0x90, 0x8b'),
+    ('TAG: no voice gives 0', '0x56, 0x57, 0xe3, 0x15, 0x8b', '0x56, 0x57, 0xe3, 0x18, 0x8b'),
+    ('TAG: a group\'s voice set', '0x75, 0x0e, 0x90', '0x90, 0x90, 0x90'),
+    ('TAG: every voice left', '0x75, 0x0e, 0x90', '0xeb, 0x0e, 0x90'),
+    ('TAG: esi and edi swapped', '{0x56, 0x57, 0xe3', '{0x57, 0x56, 0xe3'),
+    ('TAG: the last byte not written', 'value[n] = PITCH_NEW[i], sizes[n++] = 1;', 'value[n] = PITCH_OLD[i], sizes[n++] = 1;'),
+    ('TAG: the line lost', 'log_line("designator beams: a TAG-type beam whose sound can\'t play fires without it (the crash fix)", 0, NULL);', ''),
 ]
 
 

@@ -623,7 +623,9 @@ segments made (up to 8, 1 for DESIGNATE; the game asks for 1), +0x40 shown,
 - Start 0x581230: the FIRE sound, the FLYOUT sound looping (silent for
   DESIGNATE), the FIRE effect or animation (kept in the fire block's +0x08
   while it fires), the fire state taken (damage and range scale, the ground
-  flag, the lock), DESIGNATE's light; onto the list. Stop 0x581400: the loop
+  flag, the lock), DESIGNATE's light; onto the list. A DESIGNATE beam whose
+  FLYOUT sound gives no voice crashes the original in 0x56f280 (null; weapon
+  patch 1.7.1 guards it, as the rebuild does). Stop 0x581400: the loop
   stopped, the FIRE sound again, the animation freed, off the list, the light
   back, the segments hidden.
 - The frame 0x5814b0: the length grows toward RANGE x range scale by
