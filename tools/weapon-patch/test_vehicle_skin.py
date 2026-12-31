@@ -9,11 +9,13 @@ source untouched, each refusal changing nothing, the steps and the manifest's en
 then the game's six worlds, each with a copied bulldog: the same names in each, the bulldog as it was, the result packed by
 the page's wasm. Then steps are switched off in either file and the run must catch each. Python 3 and Node 18.
 
---load: the pictures in rimage.zbd. The original's own loader (tests/differential/test_texload.py, needs its Python) and the
-rebuild's find the new pictures at each texture detail and in software, in the same place, and with the game's rimage.zbd
-give the placeholder; then mw3tests' mission_c1m2_vehicle_textures_headless plays c1m2 with the new tank among the
-bulldogs. Its breaks: a rimage.zbd without the pictures, the wreck left on the bulldog's textures, and the bulldog's own
-materials changed. Everything goes to a temporary folder; the game's files are read, never changed.
+--load: the pictures in the world's rtexture.zbd, rtexture2.zbd and rtexture3.zbd. The original's own loader
+(tests/differential/test_texload.py, needs its Python) and the rebuild's find the new pictures at each texture detail, in the
+same place, and with the game's own files give the placeholder. Then the original's code in the order the game runs it (the
+start-up, a menu picture, a mission's load, a HUD picture, the mission's end, the menu, a second mission; its own search of
+the folders too): the pictures are there in both missions, from rtexture*.zbd and also from rimage.zbd. Then mw3tests'
+mission_c1m2_vehicle_textures_headless plays c1m2 with the new tank among the bulldogs. Its breaks: an rtexture.zbd without
+the pictures, the wreck left on the bulldog's textures, and the bulldog's own materials changed. Everything goes to a temporary folder; the game's files are read, never changed.
 """
 import copy
 import json
@@ -153,13 +155,19 @@ CASES = [
     ('no room for more textures', full, ['myrmidon', None, None], 'takes at most'),
 ]
 
+# One picture from the world's file, one from the mechs' and one the page doesn't know: the steps for them, in c4b.
+SOME = [{'old': 'harasser01', 'new': 'myrmidon01', 'size': [64, 64], 'from': 'rtexture.zbd'},
+        {'old': 'mcat16', 'new': 'myrmidon24', 'size': [64, 64], 'from': 'rmechtex.zbd'},
+        {'old': 'my_engine', 'new': 'myrmidon51', 'size': None, 'from': None}]
+
 RUN_JS = r"""
-const E = require(process.argv[1]);
+const E = require(process.argv[1]), PICTURES = JSON.parse(process.argv[2]);
 const out = JSON.parse(require('fs').readFileSync(0, 'utf8')).map((c) => {
   const w = c.world, before = JSON.stringify(w), a = c.args;
   try {
     const seen = E.vehicleTextures(w, a[0]), r = E.ownTextures(w, ...a), known = E.recognize(JSON.parse(before));
-    return { kind: 'ok', seen, report: r, world: w, vehicles: E.vehiclesIn(w), text: E.picturesText(r.pictures, known), rows: E.manifestRows(r.pictures) };
+    return { kind: 'ok', seen, report: r, world: w, vehicles: E.vehiclesIn(w), text: E.picturesText(r.pictures, known), rows: E.manifestRows(r.pictures),
+      steps: E.pictureSteps(PICTURES, 'c4b') };
   } catch (e) {
     if (!(e instanceof E.EditError)) return { kind: 'crashed', what: String(e) };
     return { kind: 'refused', what: e.what, unchanged: JSON.stringify(w) === before };
@@ -170,7 +178,7 @@ process.stdout.write(JSON.stringify(out));
 
 
 def run_js(path, jobs):
-    r = subprocess.run(['node', '-e', RUN_JS, str(path)], input=json.dumps(jobs), capture_output=True, text=True, timeout=600)
+    r = subprocess.run(['node', '-e', RUN_JS, str(path), json.dumps(SOME)], input=json.dumps(jobs), capture_output=True, text=True, timeout=600)
     if r.returncode:
         return [{'kind': 'crashed', 'what': r.stderr.strip()[-300:]}] * len(jobs)
     return json.loads(r.stdout)
@@ -184,7 +192,8 @@ def run_py(m, jobs):
             seen, known = m.vehicle_textures(w, j['args'][0]), m.recognize(w)
             r = m.own_textures(w, *j['args'])
             out.append({'kind': 'ok', 'seen': seen, 'report': r, 'world': w, 'vehicles': m.vehicles_in(w),
-                        'text': m.pictures_text(r['pictures'], known), 'rows': m.manifest_rows(r['pictures'])})
+                        'text': m.pictures_text(r['pictures'], known), 'rows': m.manifest_rows(r['pictures']),
+                        'steps': m.picture_steps(SOME, 'c4b')})
         except m.EditError as e:
             out.append({'kind': 'refused', 'what': e.what, 'unchanged': w == j['world']})
         except Exception as e:  # a break can make the code after a guard fail
@@ -274,6 +283,13 @@ def made_up(m, js):
                 [t for t in seen if seen[t]['wreck']] != ['bulldog01', 'tanktrak'] or not seen['tanktrak']['healthy'] or \
                 [n[i] for i in g['vehicles']] != ['bulldog', 'myrmidon']:
             bad.append(f'what the form shows: {g["seen"]}, vehicles {g["vehicles"]}')
+    for g in (py[0], got[0]):  # the file, its world's folder at both ends, and where each picture comes from
+        s = g.get('steps', [''])
+        if 'rimage' in ' '.join(s) + g.get('text', '') or 'copy of rtexture.zbd from the game\'s zbd\\c4b folder, and rmechtex.zbd' not in s[0] or \
+                [x for x in s if 'to rtexture.zbd and put it in the game\'s zbd\\c4b folder' in x] != s[-2:-1] or \
+                not any(x.startswith('In the rtexture folder') and 'harasser01.png as myrmidon01.png.' in x for x in s) or \
+                not any('from the rmechtex folder' in x and x.endswith(': mcat16.png as myrmidon24.png.') for x in s):
+            bad.append(f'the steps: {s}')
     odd = [c[0] for c in CASES].index('a modder\'s own texture')
     for g in (py[odd], got[odd]):  # a texture the page doesn't know: where to look, no entry made up
         if g['kind'] == 'ok' and ('my_engine isn\'t one of the game\'s own' not in g['text'] or 'myrmidon51' in g['rows']):
@@ -352,6 +368,8 @@ BREAKS = [
     (JS, "    if (textures.length + list.length > TABLE.most_textures) {", "    if (false) {"),
     (JS, "    if (!has(vehiclesIn(world), rootIdx)) {", "    if (false) {"),
     (PY, "    if root not in vehicles_in(world):", "    if False:"),
+    (JS, "known ? 'zbd\\\\' + known + ' folder' :", "known ? 'zbd folder' :"),
+    (PY, "f'zbd\\\\{known} folder' if known", "'zbd folder' if known"),
     (JS, "return { old: p[0], 'new': p[1], size: known ? PICTURES.sizes[p[0]] : null,", "return { old: p[0], 'new': p[1], size: known ? PICTURES.sizes[p[0]] : [64, 64],"),
 ]
 
@@ -389,20 +407,20 @@ def code_main(argv, game):
 COLORS = {'myrmidon01': 0xff0000, 'myrmidon02': 0x00ff00, 'myrmidon03': 0x0000ff}  # whole in 5-6-5
 
 
-def with_pictures(rimage, pictures, colors):
-    """rimage.zbd with the pictures first, as the steps have them: each one color, 5-6-5, no transparency."""
-    count, = struct.unpack_from('<I', rimage, 12)
+def with_pictures(library, pictures, colors):
+    """A texture file with the pictures first, as the steps have them: each one color, 5-6-5, no transparency."""
+    count, = struct.unpack_from('<I', library, 12)
     entries, data = [], []
     more = 40 * len(pictures)
     size = 0
     for p in pictures:
         c, (w, h) = colors[p['new']], p['size']
         v = (c >> 19 & 31) << 11 | (c >> 10 & 63) << 5 | c >> 3 & 31
-        entries.append(struct.pack('<32sIi', p['new'].encode(), len(rimage) + more + size, -1))
+        entries.append(struct.pack('<32sIi', p['new'].encode(), len(library) + more + size, -1))
         data.append(struct.pack('<IHHIHH', 5, w, h, 0, 0, 0) + struct.pack('<H', v) * (w * h))
         size += len(data[-1])
-    old = b''.join(struct.pack('<32sIi', n, off + more, pal) for n, off, pal in struct.iter_unpack('<32sIi', rimage[24:24 + 40 * count]))
-    return struct.pack('<6I', 0, 1, 0, count + len(pictures), 0, 0) + b''.join(entries) + old + rimage[24 + 40 * count:] + b''.join(data)
+    old = b''.join(struct.pack('<32sIi', n, off + more, pal) for n, off, pal in struct.iter_unpack('<32sIi', library[24:24 + 40 * count]))
+    return struct.pack('<6I', 0, 1, 0, count + len(pictures), 0, 0) + b''.join(entries) + old + library[24 + 40 * count:] + b''.join(data)
 
 
 LOADER = r"""
@@ -412,43 +430,139 @@ sys.path.insert(0, sys.argv[1])
 import test_texload as T
 names, colors = list(json.loads(sys.argv[3])), json.loads(sys.argv[3])
 bad = 0
-for mod, want in ((sys.argv[2], True), (str(T.ZBD), False)):
-    for variant, device in ((0, 1), (2, 1), (3, 1), (0, 0), (2, 0)):
+stock = T.ZBD
+for folder, want in ((Path(sys.argv[2]), True), (stock, False)):
+    for variant in (0, 2, 3):
         gamez = Path(sys.argv[2]) / 'c1' / 'gamez.zbd'
-        e = T.Emu(T.ZBD / 'c1', T.CARD)
-        e.dirs = [T.ZBD / 'c1', Path(mod)] + ([T.ZBD] if want else [])
-        orig = e.run(gamez.read_bytes(), variant, 0 if device else 1, device, 0)
-        folder = Path(sys.argv[2]) / ('both' if want else 'stock')
-        if not folder.is_dir():
-            folder.mkdir()
-            for p in T.ZBD.glob('*.zbd'):
-                (folder / p.name).symlink_to(Path(mod) / p.name if (Path(mod) / p.name).exists() else p)
+        e = T.Emu(folder / 'c1', T.CARD)
+        orig = e.run(gamez.read_bytes(), variant, 0, 1, 0)
         buf = ctypes.create_string_buffer(1 << 22)
-        n = T.probe.probe_texload(str(gamez).encode(), str(T.ZBD / 'c1').encode(), str(folder).encode(), variant,
-                                  0 if device else 1, device, 0, device, (ctypes.c_int32 * 4)(*T.CARD), buf, len(buf))
+        n = T.probe.probe_texload(str(gamez).encode(), str(folder / 'c1').encode(), str(stock).encode(), variant,
+                                  0, 1, 0, 1, (ctypes.c_int32 * 4)(*T.CARD), buf, len(buf))
         same = n > 0 and buf.raw[:n] == orig
-        rows = []
+        rows = {}
         for i in range(e.i32(T.COUNT)):
             ent = e.cpu.read(T.TABLE + 40 * i, 40)
             name = ent[8:28].split(b'\0')[0].decode()
-            if name not in names:
-                continue
-            img, rec = struct.unpack_from('<II', ent)
-            if img == T.DEFAULT_IMAGE:
-                rows.append((name, 'placeholder'))
-            elif device:
+            if name in names:
+                img, rec = struct.unpack_from('<II', ent)
                 w, h, px = e.uploads[e.upload_of[struct.unpack('<I', e.cpu.read(rec, 4))[0]]]
-                rows.append((name, px[:3].hex() if px[:4] * (w * h) == px else 'mixed'))
-            else:
-                w, h = struct.unpack('<hh', e.cpu.read(img + 4, 4))
-                p, = struct.unpack('<H', e.cpu.read(struct.unpack('<I', e.cpu.read(img + 0x10, 4))[0], 2))
-                rows.append((name, ''.join(f'{T.expand(p, m):02x}' for m in (0xf800, 0x7e0, 0x1f))))
+                rows[name] = 'placeholder' if img == T.DEFAULT_IMAGE else px[:3].hex() if px[:4] * (w * h) == px else 'mixed'
         right = {n: (f'{c:06x}' if want else 'placeholder') for n, c in colors.items()}
-        ok = dict(rows) == right and same
+        ok = rows == right and same
         bad += not ok
-        where = 'with the pictures' if want else "the game's rimage.zbd"
-        print(f"  {where}, detail {variant}, {'3D card' if device else 'software'}: {dict(rows)}, "
+        print(f"  {'with the pictures' if want else 'the game as it ships'}, detail {variant}: {rows}, "
               f"the rebuild {'the same' if same else 'DIFFERS'}{'' if ok else '  FAILED'}")
+sys.exit(1 if bad else 0)
+"""
+
+# Argv: tests/differential, a mod's folder, the texture detail, the colors wanted ({} for the placeholder). The original's
+# code as the game runs it: 0x00516f50 (the folders), 0x00516e90 (zImage's start), then for each mission 0x0048fc6e to
+# 0x0048fea9 and 0x00516f30 at its end. Only the C runtime, the options and DirectDraw are stood in for.
+SEQUENCE = r"""
+import json, struct, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import test_texload as T
+from unicorn.x86_const import UC_X86_REG_EAX
+mod, variant, colors = Path(sys.argv[2]), int(sys.argv[3]), json.loads(sys.argv[4])
+e = T.Emu(T.ZBD / 'c1', T.CARD)
+cpu, opened, rest = e.cpu, [], [0]
+
+
+def host(name):  # a path the game asks for, in the mod's folder or the game's
+    p = name.decode().replace('\\', '/')
+    return None if p.startswith('..') else next((r / p for r in (mod, T.ZBD.parent) if (r / p).exists()), None)
+
+
+def fopen(c):
+    name = e.cstr(c.arg(0))
+    p = host(name)
+    if p is None:
+        return 0
+    opened.append(name.decode())
+    e.files[0x100 + len(e.files)] = [p.read_bytes(), 0]
+    return 0xff + len(e.files)
+
+
+def splitpath(c):
+    folder, _, name = e.cstr(c.arg(0)).rpartition(b'\\')
+    stem, dot, ext = name.rpartition(b'.')
+    for k, v in ((1, b''), (2, folder + b'\\' if folder else b''), (3, stem if dot else name), (4, dot + ext)):
+        c.write(c.arg(k), v + b'\0')
+    return 0
+
+
+def text(s):
+    a = e.alloc(len(s) + 1)
+    cpu.write(a, s + b'\0')
+    return a
+
+
+def strtok(c):
+    p, seps = c.arg(0) or rest[0], c.arg(1)
+    s, seps = e.cstr(p), e.cstr(seps)
+    i = len(s) - len(s.lstrip(seps))
+    word = s[i:]
+    n = next((k for k, b in enumerate(word) if b in seps), len(word))
+    rest[0] = p + i + n + (n < len(word))
+    if not word:
+        return 0
+    c.write(p + i + n, b'\0')
+    return p + i
+
+
+for slot, fn in ((0x5bb558, lambda c: 0 if host(e.cstr(c.arg(0))) else -1), (0x5bb628, fopen), (0x5bb614, splitpath),
+                 (0x5bb670, lambda c: text(e.cstr(c.arg(0)))), (0x5bb608, strtok)):
+    cpu.stub_import(slot, fn)
+cpu.stub_function(0x597d10, lambda c: 0)  # an option's entry
+cpu.stub_function(0x5abd1a, lambda c: 0)  # delete
+for addr in (T.EXISTS, T.OPEN_PATH):  # the exe's own search
+    del cpu.stubs[addr]
+nothing = cpu.code(b'\xc3')
+for slot in (0x72f378, 0x72f37c):  # DirectDraw's release
+    cpu.u32(slot, nothing)
+cpu.u32(0x72f348, 1)
+
+
+def picture(name):  # 0x00518ee0
+    cpu.call(0x518ee0, ecx=text(name))
+    return cpu.uc.reg_read(UC_X86_REG_EAX) != 0
+
+
+bad = 0
+cpu.call(0x555cd0, ecx=64)  # zUtil's list nodes
+cpu.call(0x516f50, ecx=text(b'zbd'))
+cpu.call(0x516e90, ecx=0, edx=1)
+gamez = (mod / 'zbd' / 'c1' / 'gamez.zbd').read_bytes()
+for mission in (1, 2):
+    menu = picture(b'credits_text')
+    opened.clear()
+    cpu.call(0x516f50, ecx=text(b'zbd;zbd\\c1'))
+    cpu.call(0x576270)
+    cpu.call(0x516f20)
+    cpu.call(T.NEW_LIB, ecx=text(b'texture'), edx=variant, stack_args=(1,))
+    cpu.call(T.NEW_LIB, ecx=text(b'mechtex'), stack_args=(1,))
+    e.files[0x80] = [gamez, struct.unpack_from('<I', gamez, 0x0c)[0]]
+    cpu.call(T.TEXDIR, ecx=struct.unpack_from('<I', gamez, 8)[0], edx=0x80)
+    cpu.call(0x516f50, ecx=text(b'..\\data\\common\\images\\hud;zbd'))
+    cpu.call(0x5190d0, count=4_000_000_000)
+    rows = {}
+    for i in range(e.i32(T.COUNT)):
+        ent = cpu.read(T.TABLE + 40 * i, 40)
+        name = ent[8:28].split(b'\0')[0].decode()
+        if name.startswith('myrmidon'):
+            img, rec = struct.unpack_from('<II', ent)
+            w, h, px = e.uploads[e.upload_of[struct.unpack('<I', cpu.read(rec, 4))[0]]]
+            rows[name] = 'placeholder' if img == T.DEFAULT_IMAGE else px[:3].hex() if px[:4] * (w * h) == px else 'mixed'
+    hud = picture(b'hud_heat_bar')
+    want = {n: f'{c:06x}' for n, c in colors.items()} or {n: 'placeholder' for n in rows}
+    wants = 'zbd\\c1\\rtexture' + (str(variant) if variant else '') + '.zbd'
+    ok = rows == want and len(rows) == 3 and menu and hud and opened[0] == wants
+    bad += not ok
+    print(f"  mission {mission}, detail {variant}, opened {', '.join(opened)}: {rows}, a menu's picture {menu}, the HUD's {hud}{'' if ok else '  FAILED'}")
+    cpu.call(0x516f30, count=4_000_000_000)
+    cpu.call(0x516f50, ecx=text(b'zbd'))
 sys.exit(1 if bad else 0)
 """
 
@@ -485,20 +599,32 @@ def load_main(argv, game, build):
             for n, t in m.world_to_files(w).items():
                 (d / n).write_text(t)
             subprocess.run(['node', '-e', PACK_DIR, str(web), str(d), str(out / 'zbd' / 'c1' / 'gamez.zbd')], check=True, timeout=600)
-            rimage = (game / 'zbd' / 'rimage.zbd').read_bytes()
             if wrong != 'pictures':
-                rimage = with_pictures(rimage, r['pictures'], COLORS)
-            (out / 'zbd' / 'rimage.zbd').write_bytes(rimage)
+                for f in ('c1/rtexture.zbd', 'c1/rtexture2.zbd', 'c1/rtexture3.zbd') if wrong != 'rimage' else ('rimage.zbd',):
+                    (out / 'zbd' / f).write_bytes(with_pictures((game / 'zbd' / f).read_bytes(), r['pictures'], COLORS))
             return out, w
         mod, w = mod_with('skin')
         failed = 0
         try:
             import unicorn  # noqa: F401
-            r = subprocess.run([sys.executable, '-c', LOADER, str(TOP / 'tests' / 'differential'), str(mod / 'zbd'), json.dumps(COLORS)],
-                               capture_output=True, text=True, timeout=1800)
+            python = [sys.executable, '-c']
+            tests = str(TOP / 'tests' / 'differential')
+            r = subprocess.run(python + [LOADER, tests, str(mod / 'zbd'), json.dumps(COLORS)], capture_output=True, text=True, timeout=1800)
             print(r.stdout + r.stderr[-1500:], end='')
             print(f'the original\'s loader and the rebuild\'s: {"pass" if r.returncode == 0 else "FAILED"}')
             failed += r.returncode != 0
+            rimage, none = mod_with('rimage', 'rimage')[0], mod_with('none', 'pictures')[0]
+            jobs = [('rtexture*.zbd', mod, v, COLORS) for v in (0, 2, 3)] + [('rimage.zbd', rimage, v, COLORS) for v in (0, 2, 3)] + \
+                [('no file', none, 0, {})]
+            started = [subprocess.Popen(python + [SEQUENCE, tests, str(d), str(v), json.dumps(c)], stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, text=True) for _, d, v, c in jobs]
+            for (where, _, _, _), p in zip(jobs, started):
+                said = p.communicate(timeout=1800)[0]
+                print(f'  the pictures in {where}:\n{said[-1500:]}', end='')
+                failed += p.returncode != 0
+            r = subprocess.run(python + [SEQUENCE, tests, str(none), '0', json.dumps(COLORS)], capture_output=True, text=True, timeout=1800)
+            print(f'break, no file has the pictures: {"MISSED" if r.returncode == 0 else "caught"}')
+            failed += r.returncode == 0 or 'placeholder' not in r.stdout
         except ImportError:
             print('this Python has no unicorn: the original\'s loader wasn\'t run')
         got = m.vehicle_textures(w, 'myrmidon')['textures']
@@ -506,7 +632,7 @@ def load_main(argv, game, build):
                           MW3_SKIN_HEALTHY=' '.join(t['name'] for t in got if t['healthy']),
                           MW3_SKIN_WRECK=' '.join(t['name'] for t in got if t['wreck']))
         test = 'mission_c1m2_vehicle_textures_headless'
-        ok, out = run_test(build, mod, False, test, 'MW3_SKIN_MOD', ())
+        ok, out = run_test(build, mod, False, test, 'MW3_SKIN_MOD', ('--data', str(mod / 'zbd')))
         print(out.strip()[-3000:])
         print(f'{test}: {"pass" if ok else "FAILED"}')
         failed += not ok

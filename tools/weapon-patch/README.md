@@ -447,8 +447,8 @@ changes nothing when it refuses. Numbers come from the real array lengths.
 
 **A new texture name** is only a name in `textures.json`. At mission load the game looks for a picture of that name (without
 the extension, capitals ignored) in its texture files; a name no file has gets the 8 by 8 red and green placeholder
-(`zimg_texture.cpp`, `load_texture`), no crash. This tool doesn't add pictures; a new one goes in `rimage.zbd` with `unzbd` and
-`rezbd`, as below.
+(`zimg_texture.cpp`, `load_texture`), no crash. This tool doesn't add pictures; a new one goes in the `rtexture.zbd` of each world
+that uses the name, with `unzbd` and `rezbd`, as below.
 
 **Giving a vehicle its own textures.** A copied vehicle (Making a new vehicle) uses the materials of the one it came from, so
 repainting a texture changes both. `skin VEHICLE [--textures bulldog01 bulldog03 ...] [--start NAME]` gives it new texture entries,
@@ -456,10 +456,12 @@ and copies of the materials and models that use them, on the vehicle and its wre
 `--textures` it takes those named after the vehicle it was copied from (worked out from the textures its model shows). The new
 names are the vehicle's name and two digits that depend only on the texture, the same in every world. A texture that is its own
 already is refused, so running it twice does no harm. The result has `pictures.txt`: how to paint the pictures, how to add them to
-`zbd/rimage.zbd` with mech3ax, and the entries for its `manifest.json`. In `rimage.zbd` a picture is found from every world and at
-every texture detail (`docs/vehicles.md`, A vehicle's own textures). That file also holds the HUD's and the menus' pictures, so start
-from your changed one if you have one. `unzbd` and `rezbd` 0.6.0-rc4 and mech3ax's source of November 2026 name the files alike and
-give the same `manifest.json` and the same `rimage.zbd`.
+the world's `rtexture.zbd` (`zbd/c1/rtexture.zbd`) with mech3ax, and the entries for its `manifest.json`. Every world the vehicle is
+in needs them in its own `rtexture.zbd`; the pictures and the entries are the same in all of them. Start from your changed
+`rtexture.zbd` if you have one. That file is for TEXTURES at 8 MB in the game's graphics and audio options; at 4 MB the game uses
+`rtexture3.zbd` and at 2 MB `rtexture2.zbd`, in the same folder, and the same pictures and entries work there. In software it uses
+`texture.zbd` and its like, whose pictures have palettes: the steps don't cover those. `docs/vehicles.md`, A vehicle's own
+textures, says why, and why the steps no longer use `rimage.zbd`.
 
 The page takes the world's `gamez.zbd` itself and gives back the edited `gamez.zbd` and `what-was-changed.txt` (the JSON files,
 as `unzbd` writes them, go in and out too, as a zip). It reads and writes the `.zbd` with mech3ax's own gamez code compiled to
@@ -484,7 +486,7 @@ start of their names, each refusal; the building's own healthy, target and centr
 refused). `test_gamez_page.py --turrets` makes the edits on the page and compares both downloads with the code's.
 A vehicle's textures: `test_vehicle_skin.py` holds both twins together on made-up worlds and the game's six;
 `test_vehicle_skin.py --load` (Python with unicorn, and `mw3tests`) has the original's loader and the rebuild's find the pictures in
-`rimage.zbd` at each detail and in software, and plays c1m2 with the new tank, its wreck and the bulldogs;
+the world's file at each detail, runs the original's code from the start-up through two missions, and plays c1m2 with the new tank, its wreck and the bulldogs;
 `test_gamez_page.py --skin` makes the edit on the page.
 `test_turret_load.py` has the rebuild load c1m1 with the bunkers' guns (`mission_c1_bunker_turrets_headless`): each gun a
 turret with its own parts, centroid and target, marker and centroid at the gun, the player's mech able to see it, the
@@ -607,7 +609,8 @@ weapon, so a mission can have both. Making it doesn't take `unzbd` or `rezbd`; p
    health and weapon. The weapons are the ones in your `reader.zbd`, your own added ones too.
 3. Press **Make this vehicle**. For another world, press **Make it in another world** and drop that world's `gamez.zbd`
    and `anim.zbd`; use the same name.
-4. **Download the changed files** and unzip `new-vehicle.zip`: its `zbd` folder is laid out like the game's.
+4. **Download the changed files** and unzip them. The zip is named after its worlds and its vehicle (`c2myrmidon.zip`;
+   `c1c2myrmidon.zip` with two worlds in it), and its `zbd` folder is laid out like the game's.
 5. To see it in the game, put it in a mission. Drop the mission's file from the same world's folder (`readerm1.zbd` is
    mission 1), pick the vehicle whose route and orders it takes, and the page writes the lines. Paste them in the
    mission's `aiv.zrd.json` (from `unzbd`), below the first of the three closing brackets at its end and a comma after it.

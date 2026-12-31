@@ -15,7 +15,7 @@ test_gamez_edit.py):
                   model, the node pointed at the copy. Shared materials and models are never edited.
     copy_node     a node and everything under it, copied under a new name (railgun.flt from hvy_gauss.flt).
     own_textures  a vehicle gets its own materials and models under new texture names, wreck included; the pictures go
-                  in rimage.zbd by hand (pictures_text).
+                  in the world's rtexture.zbd by hand (pictures_text).
     weapon_look   a weapon's flyout node copied under a new name, with its own texture: both of the above.
     bigger_mg_bullets  the machine gun's tracer model replaced by a thin streak (mac_trc.flt's "tracer" from
                   ultra_trc.flt's "a").
@@ -483,7 +483,7 @@ def new_texture_names(world, got, picked, start):
 def own_textures(world, vehicle, picked=None, start=None):
     """Give the vehicle its own copies of the materials and models that show the `picked` textures (None: the ones named
     after it), under new texture names that begin with `start` (None: the vehicle's name). The pictures themselves go in
-    rimage.zbd by hand: report['pictures'] says which, picture_steps how."""
+    the world's rtexture.zbd by hand: report['pictures'] says which, picture_steps how."""
     nodes, textures = world['nodes'], world['textures']
     got = vehicle_textures(world, vehicle)
     name = nodes[got['root']]['name']
@@ -535,45 +535,54 @@ def manifest_rows(pictures):
 
 
 def picture_steps(pictures, known):
-    """How the pictures get into rimage.zbd with unzbd and rezbd, a list of steps in plain words."""
-    folder = known or 'world\'s'
-    files = [f for f in ('rtexture.zbd', 'rmechtex.zbd') if any(p['from'] == f for p in pictures)]
+    """How the pictures get into the world's rtexture.zbd with unzbd and rezbd, a list of steps in plain words."""
+    folder = f'zbd\\{known} folder' if known else 'folder of the world this gamez.zbd is from (zbd\\c1, for example)'
+    own, mech = (', '.join(f'{p["old"]}.png as {p["new"]}.png' for p in pictures if p['from'] == f)
+                 for f in ('rtexture.zbd', 'rmechtex.zbd'))
     odd = [p for p in pictures if not p['size']]
-    where = {'rtexture.zbd': f'rtexture.zbd from the {folder} folder in it', 'rmechtex.zbd': 'rmechtex.zbd from the zbd folder'}
-    out = ['Put unzbd and rezbd in an empty folder, with a copy of rimage.zbd from the game\'s zbd folder' +
-           ''.join(f', and {where[f]}' for f in files) + '. rimage.zbd also holds the pictures of the cockpit displays and '
-           'the menus: if you have changed yours before, start from your changed one, or those changes are lost.',
-           'Open a command prompt in that folder and run: unzbd mw textures rimage.zbd rimage.zip' +
-           ''.join(f' and then: unzbd mw textures {f} {stem(f)}.zip' for f in files) +
-           '. Unzip each into a folder of its own name.']
-    for f in files:
-        out.append(f'Copy these pictures from the {stem(f)} folder into the rimage folder, under the new names: ' +
-                   ', '.join(f'{p["old"]}.png as {p["new"]}.png' for p in pictures if p['from'] == f) + '.')
+    out = [f'Put unzbd and rezbd in an empty folder, with a copy of rtexture.zbd from the game\'s {folder}' +
+           (', and rmechtex.zbd from the zbd folder' if mech else '') + '. Every world has an rtexture.zbd of its own, so take that '
+           'world\'s. If you have changed yours before, start from your changed one, or those changes are lost.',
+           'Open a command prompt in that folder and run: unzbd mw textures rtexture.zbd rtexture.zip' +
+           (' and then: unzbd mw textures rmechtex.zbd rmechtex.zip. Unzip each into a folder of its own name.' if mech else
+            '. Unzip it into a folder named rtexture.')]
+    if own:
+        out.append(f'In the rtexture folder, copy these pictures under the new names (keep the old ones): {own}.')
+    if mech:
+        out.append(f'Copy these pictures from the rmechtex folder into the rtexture folder, under the new names: {mech}.')
     for p in odd:
         out.append(f'{p["old"]} isn\'t one of the game\'s own vehicle pictures, so this page doesn\'t know its size. Find '
-                   f'{p["old"]}.png where you put it before (rimage.zbd, if you followed these steps) and copy it into the '
-                   f'rimage folder as {p["new"]}.png. In that folder\'s manifest.json search for "name": "{p["old"]}", copy '
+                   f'{p["old"]}.png where you put it before (the rtexture folder has it, if you followed these steps) and copy it into '
+                   f'the rtexture folder as {p["new"]}.png. In the manifest.json beside it search for "name": "{p["old"]}", copy '
                    f'that whole entry, from its {{ to its }} and the comma, and change the name in the copy to {p["new"]}.')
     out.append('Paint the new pictures. Save them as PNG with no transparency (24-bit); rezbd refuses one with transparency. '
                'Another size works too: each side 8, 16, 32, 64, 128 or 256, and the long side at most 8 times the short one.')
     if len(odd) < len(pictures):
-        out.append('Open manifest.json in the rimage folder. Its second line is "texture_infos": [ and the entries below go '
-                   'right under that line, before everything else.')
+        out.append('Open manifest.json in the rtexture folder. Its second line is "texture_infos": [ and the entries below go '
+                   'right under that line, before everything else. A name can be in this file only once: if one of yours is there '
+                   'already from an earlier time, leave it out.')
     out.append('If you changed a picture\'s size, change width and height in its entry too. rezbd doesn\'t compare them, and a '
                'wrong one spoils the whole file without a word.')
-    out.append('Zip what is in the rimage folder: select all the files in it, not the folder itself. Call the zip new.zip, put '
+    out.append('Zip what is in the rtexture folder: select all the files in it, not the folder itself. Call the zip new.zip, put '
                'it beside rezbd and run: rezbd mw textures new.zip new.zbd')
     out.append('Check it: run unzbd mw textures new.zbd check.zip. An error means that a width or height doesn\'t match its '
                'picture. (Width and height the wrong way round give no error, but a scrambled picture.)')
-    out.append('Rename new.zbd to rimage.zbd and put it in the game\'s zbd folder (keep the original, renamed, to go back).')
+    out.append(f'Rename new.zbd to rtexture.zbd and put it in the game\'s {folder} (keep the original, renamed, to go back).')
+    out.append('Is the vehicle in other worlds too? Do these steps for each of them, with that world\'s own rtexture.zbd. The painted '
+               'pictures and the entries are the same in every world, so use them again.')
     return out
 
 
-SKIN_NOTES = ['A small red and green checkered square on the vehicle means the game didn\'t find the picture: rimage.zbd '
-              'doesn\'t have it yet, or its name is spelled another way. Nothing crashes, so you can put the edited gamez.zbd '
-              'and the new rimage.zbd in the game in any order.',
-              'The pictures go in once, for every world and every texture detail. The gamez.zbd is each world\'s own: do this '
-              'edit again on each world the vehicle is in, with the same textures ticked, and it gives the same names.']
+SKIN_NOTES = ['A small red and green checkered square on the vehicle means the game didn\'t find the picture: this world\'s '
+              'rtexture.zbd doesn\'t have it yet, its name is spelled another way, or the game is using one of the other two files '
+              'below. Nothing crashes, so you can put the edited gamez.zbd and the new rtexture.zbd in the game in any order.',
+              'The game picks the file by TEXTURES in its graphics and audio options: rtexture.zbd at 8 MB, rtexture3.zbd at 4 MB '
+              'and rtexture2.zbd at 2 MB, all three in the world\'s folder. If someone will play your mod at 4 MB or 2 MB, add the '
+              'pictures to that file too, in the same way: the same pictures and entries work in all three. With Software Render as the '
+              'video device the game uses the files without the r (texture.zbd and so on). Their pictures are of another kind, and '
+              'these steps don\'t cover them.',
+              'The gamez.zbd is each world\'s own as well: do this edit again on each world the vehicle is in, with the same textures '
+              'ticked, and it gives the same names.']
 
 
 def pictures_text(pictures, known):

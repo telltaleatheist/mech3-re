@@ -90,7 +90,8 @@ get_header();
       in the game's texture files. If no texture file has one, nothing crashes: the game shows a small red and green
       placeholder square instead. So a new texture name looks right in game only once a picture of that name has been
       added to a texture file. This page doesn't write texture files; the steps below (How to give a vehicle its own textures) show how
-      to add a picture to <code>rimage.zbd</code>, and work for a weapon's texture too.</p>
+      to add a picture to a world's <code>rtexture.zbd</code>, and work for a weapon's texture too (do them in each
+      world you gave the new name).</p>
     <p><strong>Where the .zbd work comes from.</strong> Reading and writing gamez.zbd is done by
       <a href="https://github.com/TerranMechworks/mech3ax">mech3ax</a>, the MechWarrior 3 modding community's
       unzbd and rezbd: this page runs mech3ax's own gamez reader and writer, compiled to
@@ -116,21 +117,24 @@ get_header();
         the game: leave them, unless you want to paint those too.</li>
       <li>Press <strong>Make this edit</strong>, then <strong>Download the edited gamez.zbd</strong> and put it back in the world's folder as
         <code>gamez.zbd</code>.</li>
-      <li>Below the list of changes the page shows the new names, how to paint their pictures and how to add them to <code>rimage.zbd</code>, with the lines to
-        paste. Press <strong>Download pictures.txt</strong> to keep those steps. This part takes mech3ax's <code>unzbd</code> and
+      <li>Below the list of changes the page shows the new names, how to paint their pictures and how to add them to the world's <code>rtexture.zbd</code>, with the
+        lines to paste. Press <strong>Download pictures.txt</strong> to keep those steps. This part takes mech3ax's <code>unzbd</code> and
         <code>rezbd</code>.</li>
       <li>Is the vehicle in other worlds too? Do steps 2 to 5 on each of them, with the same textures ticked and the same beginning for the
-        names. The names come out the same, so the pictures are painted and added only once.</li>
+        names. The names come out the same, so you paint the pictures only once, and add them to each of those worlds' <code>rtexture.zbd</code>.</li>
     </ol>
-    <p><strong>Why rimage.zbd.</strong> The game looks for a picture in the world's own texture file first, then in <code>rimage.zbd</code>
-      in the <code>zbd</code> folder, whatever the world and the texture detail. So a picture put there once is found everywhere.
-      That file also holds the pictures of the cockpit displays and the menus: if you have changed yours before, start from your changed
-      one, or those changes are lost.</p>
-    <p><strong>A small red and green checkered square on the vehicle</strong> means the game didn't find the picture:
-      <code>rimage.zbd</code> doesn't have it yet, or its name is spelled another way. Nothing crashes, so it doesn't matter which of the
-      two files you put in the game first.</p>
-    <p><strong>Later changes.</strong> To repaint, change the picture in <code>rimage.zbd</code>; the <code>gamez.zbd</code> stays as it is. To give
-      the vehicle another of the textures it still shares, do this edit again and tick that one: those that are its own already can't be ticked.
+    <p><strong>Which file the pictures go in.</strong> Every world has its own texture files, in its own folder (<code>zbd\c1</code> and so on).
+      Which one the game opens depends on <strong>TEXTURES</strong> in its graphics and audio options: <code>rtexture.zbd</code> at 8 MB,
+      <code>rtexture3.zbd</code> at 4 MB, <code>rtexture2.zbd</code> at 2 MB. The steps use <code>rtexture.zbd</code>. If someone will play your mod
+      at 4 MB or 2 MB, add the pictures to that file too: the same pictures and the same lines work in all three. With
+      <strong>Software Render</strong> as the video device the game uses the files without the r (<code>texture.zbd</code> and so on). Their
+      pictures are of another kind, and the steps don't cover them.</p>
+    <p><strong>A small red and green checkered square on the vehicle</strong> means the game didn't find the picture: that world's
+      <code>rtexture.zbd</code> doesn't have it yet, its name is spelled another way, or the game is using one of the other files. Nothing
+      crashes, so it doesn't matter which of the two files you put in the game first.</p>
+    <p><strong>Later changes.</strong> To repaint, change the picture in the <code>rtexture.zbd</code> of each world the vehicle is in; the
+      <code>gamez.zbd</code> stays as it is. To give the vehicle another of the textures it still shares, do this edit again and tick that one:
+      those that are its own already can't be ticked.
       If you copy a vehicle that has its own textures, the copy shares them with it until you do this for the copy too.</p>
   </details>
   <h2 class="display" id="vehicle">Make a new vehicle (a copy of one the game has)</h2>
@@ -151,7 +155,8 @@ get_header();
       <li>To have it in another world too, press <strong>Make it in another world</strong> and drop that world's
         <code>gamez.zbd</code> and <code>anim.zbd</code>. Use the same name again. The page still has your
         <code>reader.zbd</code>, so you don't drop that one twice.</li>
-      <li>Press <strong>Download the changed files</strong> and unzip <code>new-vehicle.zip</code>. Its <code>zbd</code> folder is laid out like the
+      <li>Press <strong>Download the changed files</strong> and unzip the file you get. It is named after the world and the
+        vehicle: <code>c2myrmidon.zip</code>, or <code>c1c2myrmidon.zip</code> with two worlds in it. Its <code>zbd</code> folder is laid out like the
         game's: copy each file over the game's file of the same name, in the same place.</li>
     </ol>
     <p><strong>Put it in a mission.</strong> A new vehicle is in the game only when a mission names it. That part you do by hand, and the page

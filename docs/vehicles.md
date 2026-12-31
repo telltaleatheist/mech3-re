@@ -2248,16 +2248,28 @@ A copied vehicle's nodes hold the source's models, so its materials and textures
 `ownTextures` in `web/gamez-edit.js`) adds texture entries, copies the materials that name the picked textures and the models
 that use them, and points the vehicle's nodes (the wreck's too) at the copies.
 
-**Where the pictures go.** The loader (0x00518ee0) asks list 0 (the world's texture library, then the mechs'), then list 1,
-`zbd\rimage.zbd`; a name in neither gets the 8 by 8 red and green placeholder. The world's library is another file for each world
-and for each texture detail (`rtexture.zbd`, `rtexture3`, `rtexture2`, `texture*` in software), so a picture there would have to go in
-all of them; in `rimage.zbd` it goes once. The rebuild asks in the same order. It has no texture upgrade for vehicles: mip levels
-and sampling are made from whatever picture is found.
+**Where the pictures go.** In the world's own texture library, `zbd\<world>\rtexture.zbd`: a modder's game showed them from there
+(1.2 with ZipperFixup, 2026-12-31). The library is another file for each world and each texture detail. `0x0048fb89` picks the
+detail from the texture memory `0x004902a0` gives, the card's own capped by TEXTURES in the options: 8 MB or more
+`rtexture.zbd`, 4 to 7 MB `rtexture3.zbd`, less `rtexture2.zbd` (the menu offers 8, 4 and 2). In software MAX is `texture.zbd` and the
+other two `texture2.zbd` (there is no `texture3.zbd`, and the search counts down, 0x00518a30). The three `rtexture` files
+have one format, 5-6-5 with no palette, and the loader takes any size, so the same picture and the same `manifest.json` entry
+go in all three. The software files' pictures are 8-bit with a palette of their own; the page's steps don't make those.
+
+**`rimage.zbd`,** where the page sent them first (2026-12-30). The modder reported that it has to be `rtexture.zbd`. Nothing in the
+code says why: the loader (0x00518ee0) asks list 0 (the world's library, then the mechs'), then list 1, `zbd\rimage.zbd`, and
+a name in neither gets the 8 by 8 red and green placeholder. List 1 is made once, at the start (0x00516e90), and freed only when the
+program ends (0x00518c50); a mission's end closes its file and keeps its table (0x00518b70), and the next use opens it again. Whichever list is
+current when a mission loads (0x0063851c), the other is asked too. Its pictures without transparency have the same
+form as `rtexture.zbd`'s, and the 3D card's path doesn't ask where one came from. In the emulator, with the exe's own folder search and the
+game's order (start-up, menu, mission, HUD, mission's end, menu, second mission), pictures in `rimage.zbd` are found in both
+missions at every detail. It hasn't been tried in the real game by us, and it isn't known whether the modder tried it there and
+what they saw. So the page gives the file that is known to work.
 
 **The names.** 19 letters at most. The vehicle's name and two digits: the source's own number (`bulldog02` gives `myrmidon02`), 21 and
 up for its other textures by their place in the table, 51 and up for one the page doesn't know. The numbers never depend on the
-world, so one set of pictures serves all six. A beginning the game has pictures for is refused: `rtexture.zbd` is asked first and
-would give the game's.
+world, so one set of pictures serves all six worlds' files. A beginning the game has pictures for is refused: the library's first entry
+of a name is the one used, and changing the game's would change it everywhere.
 
 **The source** is the game's vehicle whose textures are all there, else the one the model's top part is named after
 (`veh_bulldog`, which a copy keeps), else the one with more than half of its textures there.
@@ -2266,5 +2278,5 @@ would give the game's.
 differ; `unzbd` on the result shows it, except for the two swapped. The steps say so.
 
 **Tests.** `test_vehicle_skin.py` (the two tools, made-up worlds and the game's), its `--load` (0x00518ee0 in the emulator against the
-rebuild; `mission_c1m2_vehicle_textures_headless`: the new tank and its wreck drawn with the new pictures, the bulldogs' the same
+rebuild; the original's code through two missions; `mission_c1m2_vehicle_textures_headless`: the new tank and its wreck drawn with the new pictures, the bulldogs' the same
 bytes as in the game as it ships), `test_gamez_page.py --skin` (the page in Chrome).

@@ -486,8 +486,14 @@
     try { return R.readArchive(b).entries.some(function (e) { return e.name.toLowerCase() === 'aiv.zrd'; }); } catch (e) { return false; }
   }
 
+  // The download's name: its worlds in order, then its vehicles (c2myrmidon.zip, c1c2myrmidon.zip, c1myrmidon-patton.zip).
+  function zipName(files, names) {
+    var worlds = files.map(function (f) { return f.split('/'); }).filter(function (p) { return p[2] === 'gamez.zbd'; });
+    return worlds.map(function (p) { return p[1]; }).sort().join('') + names.join('-') + '.zip';
+  }
+
   function start(box) {
-    var have = {}, world = null, known = null, folder = '', made = {}, said = '', busy = false, texts = [], keep = {}, last = null, mission = null;
+    var have = {}, world = null, known = null, folder = '', made = {}, said = '', busy = false, texts = [], names = [], keep = {}, last = null, mission = null;
     box.classList.add('wcheck');
     box.textContent = '';
     var input = el('input');
@@ -552,7 +558,7 @@
     function reset(all) {
       delete have.gamez; delete have.anim;
       world = null; known = null; folder = ''; last = null; mission = null; said = '';
-      if (all) { have = {}; made = {}; texts = []; keep = {}; }
+      if (all) { have = {}; made = {}; texts = []; names = []; keep = {}; }
       render();
     }
 
@@ -654,6 +660,7 @@
         last = { folder: folder, name: r.type, source: keep.source };
         mission = null;
         texts.push(r.text);
+        if (names.indexOf(r.type) < 0) names.push(r.type);
         made['zbd/' + folder + '/gamez.zbd'] = world;
         made['zbd/' + folder + '/anim.zbd'] = r.anim;
         made['zbd/reader.zbd'] = r.reader;
@@ -681,8 +688,9 @@
             list.push([k, made[k] instanceof Uint8Array ? made[k] : z.pack(G.worldToFiles(made[k]))]);
           });
           list.push(['what-was-changed.txt', texts.join('\n')]);
-          G.page.download('new-vehicle.zip', G.makeZip(list), 'application/zip');
-          note.textContent = 'Saved as new-vehicle.zip. Its zbd folder is laid out like the game\'s: copy each file in it over the ' +
+          var zip = zipName(Object.keys(made), names);
+          G.page.download(zip, G.makeZip(list), 'application/zip');
+          note.textContent = 'Saved as ' + zip + '. Its zbd folder is laid out like the game\'s: copy each file in it over the ' +
             'game\'s file of the same name, in the same place (keep the originals to go back).';
         }).then(null, function (e) { note.textContent = 'Couldn\'t write the files: ' + (e.message || e); });
       }));

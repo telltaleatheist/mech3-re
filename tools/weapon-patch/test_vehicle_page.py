@@ -2,7 +2,7 @@
 """The page's "Make a new vehicle" (web/index.html with web/vehicle-edit.js) in a headless Chrome, used as its how-to
 says: c4b's gamez.zbd and anim.zbd and the game's reader.zbd dropped, a bulldog copied with its own name, health and
 weapon, the same made in t1 with nothing but the name typed and the game's reader.zbd dropped once more by mistake,
-the lines for t1's mission 4 read, and new-vehicle.zip downloaded. Every file in the zip must be the bytes edit_vehicle.py gives for the same (the gamez.zbd
+the lines for t1's mission 4 read, and c4bt1myrmidon.zip downloaded (the zip is named after its worlds and vehicles). Every file in the zip must be the bytes edit_vehicle.py gives for the same (the gamez.zbd
 packed by the page's wasm). Then what the form says: a refusal in words with nothing changed, no weapon box for an
 unarmed vehicle, the warning at a beam weapon, and a page as new after "Start over".
 
@@ -82,6 +82,12 @@ press('Make this vehicle'); out.refused = refused(); out.kept = $('ve-health').v
 set('ve-health', 'lots'); set('ve-name', 'myrmidon'); press('Make this vehicle'); out.nohealth = refused();
 set('ve-health', '44.5'); press('Make this vehicle'); out.first = refused();
 await drop(['c4b-readerm4.zbd', 'readerm4.zbd']); out.nospot = box.querySelector('.ve-mission').textContent;
+const download = async () => {
+  saved = null; press('Download the changed files');
+  for (let t = 0; t < 600 && !saved; t++) await sleep(100);
+  return saved && saved[0];
+};
+out.one = await download();
 press('Make it in another world');
 await drop(['t1-readerm4.zbd', 'readerm4.zbd']); out.early = box.querySelector('.wc-status').textContent;
 await drop(['t1-gamez.zbd', 'gamez.zbd'], ['t1-anim.zbd', 'anim.zbd'], ['reader.zbd', 'reader.zbd']);
@@ -91,10 +97,9 @@ press('Make this vehicle'); out.second = refused();
 await drop(['t1-readerm4.zbd', 'readerm4.zbd']);
 out.spots = Array.from($('ve-beside').options).map((o) => o.value); out.beside = $('ve-beside').value;
 out.paste = [$('ve-paste').value]; set('ve-beside', 'apc_01'); out.paste.push($('ve-paste').value);
-press('Download the changed files');
-for (let t = 0; t < 600 && !saved; t++) await sleep(100);
+out.zip = await download();
 if (saved) {
-  const b = saved[1], v = new DataView(b.buffer); out.zip = saved[0]; out.files = {};
+  const b = saved[1], v = new DataView(b.buffer); out.files = {};
   for (let at = 0; v.getUint32(at, true) === 0x04034b50;) {
     const n = v.getUint32(at + 22, true), k = v.getUint16(at + 26, true), name = new TextDecoder().decode(b.slice(at + 30, at + 30 + k));
     const data = b.slice(at + 30 + k, at + 30 + k + n);
@@ -103,7 +108,10 @@ if (saved) {
     at += 30 + k + n;
   }
 }
+set('ve-name', 'patton'); press('Make this vehicle'); out.third = refused(); out.two = await download();
 press('Start over'); out.after = box.innerHTML;
+await drop(['c4b-gamez.zbd', 'gamez.zbd'], ['c4b-anim.zbd', 'anim.zbd'], ['reader.zbd', 'reader.zbd']);
+set('ve-name', 'patton'); press('Make this vehicle'); out.fourth = await download();
 return out;
 '''
 
@@ -152,7 +160,9 @@ def judge(got, want, paste):
     need('Make the vehicle first' in got['early'], f'a mission before the vehicle: {got["early"]!r}')
     need(got['spots'] == ['apc_01', 'bulldog_01'] and got['beside'] == 'bulldog_01', f'beside: {got["spots"]}, {got["beside"]}')
     need(got['paste'] == paste, f'the lines to paste: {[x[:80] for x in got["paste"]]}')
-    need(got.get('zip') == 'new-vehicle.zip', f'the download: {got.get("zip")}')
+    zips = [got.get(k) for k in ('one', 'zip', 'two', 'fourth')]
+    need(zips == ['c4bmyrmidon.zip', 'c4bt1myrmidon.zip', 'c4bt1myrmidon-patton.zip', 'c4bpatton.zip'] and not got['third'],
+         f'the downloads: {zips} {got["third"]}')
     files = got.get('files', {})
     need(files == want, 'the zip isn\'t edit_vehicle.py\'s: ' + ', '.join(sorted(k for k in set(files) | set(want)
                                                                                if files.get(k) != want.get(k))))
@@ -165,7 +175,9 @@ BREAKS = [
     ('the health isn\'t given on', "health: keep.health === '' ? null : Number(keep.health)", 'health: null'),
     ('the lines don\'t follow the vehicle picked', "beside.addEventListener('change', show);", ''),
     ('the weapon box stays', 'gun.parentNode.hidden = !t.weapon;', ''),
-    ('Start over keeps what was made', 'made = {}; texts = []; keep = {};', ''),
+    ('Start over keeps what was made', 'made = {}; texts = []; names = []; keep = {};', ''),
+    ('Start over keeps the zip\'s vehicle', 'names = []; keep = {}; }', 'keep = {}; }'),
+    ('the zip named after its last world', ".sort().join('') + names", ".sort().slice(-1).join('') + names"),
 ]
 
 
