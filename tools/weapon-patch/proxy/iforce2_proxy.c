@@ -3,11 +3,11 @@
 // decimal FLYOUT_HEALTH as a decimal, keeps a shooter's shots off its own shootable ones, and gives the AI, Instant
 // Action and the lobby more than 8 skins (all four in weapon-patch-settings.txt), and fixes the crash on a critical
 // hit after an arm with hand weapons is lost, the one when a vehicle fires a laser and the one when a designator beam's
-// sound can't play, leaving Mech3.exe untouched on disk. Its exports forward to the renamed original (iforce2_proxy.def). See ../README.md.
+// sound can't play, and plays a sound that names a targeted vehicle, turret or object, leaving Mech3.exe untouched on disk. Its exports forward to the renamed original (iforce2_proxy.def). See ../README.md.
 //
 // It runs before the game's entry point. Whatever goes wrong, it changes nothing, writes why to
 // weapon-patch.log beside it (a line each for the weapons, the turrets, ECM, FLYOUT_HEALTH, FLYOUT_IGNORE_OWN,
-// MORE_SKINS, critical hits, vehicles' lasers and designator beams), and lets the game run as it is: it never fails the load.
+// MORE_SKINS, critical hits, vehicles' lasers, designator beams and target voices), and lets the game run as it is: it never fails the load.
 #include <windows.h>
 
 #define IMAGE 0x400000u
@@ -1255,6 +1255,133 @@ static void apply_pitch(void) {
   log_line("designator beams: a TAG-type beam whose sound can't play fires without it (the crash fix)", 0, NULL);
 }
 
+// ---- a voice that names a vehicle, a turret or an object as the player targets it (0x41d890), always on ----
+
+// The player's new target plays its mech's sound mech_<name>, and nothing for anything else. The call before that turns
+// the HUD's target on: ours runs it, then for a contact that is no mech looks for vehicle_<type>, turret_<name> or
+// object_<name> among the loaded sounds and plays it as the mech's (README, The target's voice).
+#define TARGET_FN 0x41d890u     // thiscall on the player's mech (contact, flag), ret 8
+#define TARGET_FN_LEN 170u
+#define TARGET_CALL 0x41d906u   // its call; EDI the player's mech, ESI the contact's mech or null
+#define CONTACT_ENTITY 0x4e6fe0u  // thiscall on a contact: its entity or null
+#define SOUND_FIND 0x56f6f0u    // fastcall (name): the loaded sound or group, or null
+#define SOUND_PLAY 0x4e6d80u    // fastcall (sound, place, volume, 0, -1.0f), ret 0xc
+#define TARGET_END 0x56f704u    // past the last byte it checks
+#define NODE_NAME 36u           // a node's name, at its start
+
+static const BYTE TARGET_OLD[TARGET_FN_LEN] = {
+    0x53, 0x8b, 0x5c, 0x24, 0x0c, 0x56, 0x8b, 0x74, 0x24, 0x0c, 0x57, 0x53, 0x8b, 0xf9, 0x56, 0xe8,
+    0x9c, 0x85, 0x0b, 0x00, 0x84, 0xdb, 0x88, 0x44, 0x24, 0x14, 0x0f, 0x85, 0x80, 0x00, 0x00, 0x00,
+    0xa1, 0x8c, 0x4c, 0x5f, 0x00, 0x3b, 0x78, 0x64, 0x75, 0x76, 0x8b, 0x8f, 0x84, 0x06, 0x00, 0x00,
+    0xe8, 0xdb, 0x31, 0x01, 0x00, 0x85, 0xc0, 0x74, 0x67, 0x85, 0xf6, 0x74, 0x16, 0x8b, 0xce, 0xe8,
+    0x0c, 0x97, 0x0c, 0x00, 0x85, 0xc0, 0x74, 0x0b, 0x8b, 0x10, 0x8b, 0xc8, 0xff, 0x52, 0x50, 0x8b,
+    0xf0, 0xeb, 0x02, 0x33, 0xf6, 0xa1, 0x8c, 0x4c, 0x5f, 0x00, 0x3b, 0x78, 0x64, 0x75, 0x0d, 0x8b,
+    0x8f, 0x84, 0x06, 0x00, 0x00, 0xe8, 0xa6, 0x31, 0x01, 0x00, 0xeb, 0x02, 0x33, 0xc0, 0x6a, 0x01,
+    0x8d, 0x88, 0x0c, 0x41, 0x00, 0x00, 0xe8, 0x75, 0x3e, 0x02, 0x00, 0x85, 0xf6, 0x74, 0x21, 0x8b,
+    0x8e, 0x84, 0x06, 0x00, 0x00, 0x68, 0x00, 0x00, 0x80, 0xbf, 0x6a, 0x00, 0x6a, 0x00, 0x68, 0x00,
+    0x00, 0x80, 0x3f, 0x6a, 0x18, 0xe8, 0x66, 0x50, 0x01, 0x00, 0x89, 0x86, 0x18, 0x06, 0x00, 0x00,
+    0x8a, 0x44, 0x24, 0x14, 0x5f, 0x5e, 0x5b, 0xc2, 0x08, 0x00};
+
+// The functions ours calls, and the game's own use of the casts it asks (0x40eaa0), as Mech3.exe 1.2 has them.
+static const struct { DWORD at, n; BYTE bytes[20]; } TARGET_SITES[] = {
+    {0x441780, 9, {0x8a, 0x44, 0x24, 0x04, 0x56, 0x3c, 0x01, 0x8b, 0xf1}},  // the call's own function, its one argument popped: mov al,[esp+4]; push esi; cmp al,1; mov esi,ecx
+    {0x4e6fe0, 16, {0x8b, 0x49, 0x04, 0x85, 0xc9, 0x74, 0x06, 0x8b, 0x01, 0xff, 0x50, 0x2c, 0xc3, 0x33,
+            0xc0, 0xc3}},  // a contact's entity
+    {0x56f6f0, 20, {0xa1, 0xc4, 0xc2, 0x72, 0x00, 0x56, 0x57, 0x8b, 0xf9, 0x85, 0xc0, 0x74, 0x35, 0x85,
+            0xff, 0x74, 0x31, 0x8b, 0x35, 0xac}},  // a sound by its name
+    {0x4e6d80, 14, {0x56, 0x8b, 0xf1, 0x33, 0xc0, 0x57, 0x85, 0xf6, 0x8b, 0xfa, 0x74, 0x26, 0xe8, 0x9f}},  // plays one
+    {0x4e6db2, 5, {0x5f, 0x5e, 0xc2, 0x0c, 0x00}},  // its end: ret 0xc
+    {0x40eaa8, 12, {0x8b, 0x06, 0x8b, 0xce, 0xff, 0x50, 0x48, 0x85, 0xc0, 0x74, 0x0d, 0x50}},  // an entity's casts: a turret
+    {0x40eac0, 9, {0x8b, 0x16, 0x8b, 0xce, 0xff, 0x52, 0x40, 0x85, 0xc0}},  // a vehicle or a mech
+    {0x40eb50, 12, {0x8b, 0x16, 0x8b, 0xce, 0xff, 0x92, 0xec, 0x00, 0x00, 0x00, 0x85, 0xc0}},  // a vehicle
+    {0x40ead8, 9, {0x8b, 0x06, 0x8b, 0xce, 0xff, 0x50, 0x60, 0x85, 0xc0}},  // a target or a trap
+    {0x40eba3, 12, {0x8b, 0x16, 0x8b, 0xce, 0xff, 0x92, 0xdc, 0x00, 0x00, 0x00, 0x85, 0xc0}},  // a target
+};
+#define TARGET_SITE_COUNT (sizeof TARGET_SITES / sizeof TARGET_SITES[0])
+
+typedef BYTE*(__fastcall* SoundFindFn)(const char* name);
+typedef void*(__fastcall* SoundPlayFn)(BYTE* sound, void* place, float volume, DWORD zero, float minus_one);
+
+// The entity as the class its vtable's slot casts to, or null.
+static BYTE* entity_as(BYTE* entity, DWORD slot) {
+  return ((GetFn)at32(at32((DWORD)(ULONG_PTR)entity) + slot))(entity);
+}
+
+// The sound of `kind` and a name of n letters; `shorter`: else of the longest start of the name that has one, as
+// aiTurrets.zrd's names are the starts of the nodes'.
+static BYTE* target_sound(const char* kind, const BYTE* name, DWORD n, int shorter) {
+  char text[16 + NODE_NAME];
+  DWORD at = 0, i;
+  BYTE* sound = NULL;
+  while (kind[at]) text[at] = kind[at], at++;
+  for (i = 0; i < n; i++) text[at + i] = (char)name[i];
+  for (; n && !sound; n = shorter ? n - 1 : 0) {
+    text[at + n] = 0;
+    sound = ((SoundFindFn)SOUND_FIND)(text);
+  }
+  return sound;
+}
+
+__attribute__((used)) static void target_voice(BYTE* contact) {
+  BYTE *entity, *thing, *sound;
+  const BYTE* name;
+  DWORD n = 0, type = 0;
+  if (!contact || !(entity = ((GetFn)CONTACT_ENTITY)(contact))) return;
+  name = (const BYTE*)(ULONG_PTR)at32((DWORD)(ULONG_PTR)entity + 4);  // its node
+  if (!name) return;
+  while (n < NODE_NAME - 1 && name[n]) n++;
+  while (type < n && name[type] != '_') type++;  // a vehicle is named <type>_<number>
+  if (entity_as(entity, 0x48)) {
+    sound = target_sound("turret_", name, n, 1);
+  } else if ((thing = entity_as(entity, 0x40)) != NULL) {
+    sound = entity_as(thing, 0xec) ? target_sound("vehicle_", name, type, 0) : NULL;
+  } else if ((thing = entity_as(entity, 0x60)) != NULL) {
+    sound = entity_as(thing, 0xdc) ? target_sound("object_", name, n, 1) : NULL;
+  } else {
+    return;
+  }
+  if (sound) ((SoundPlayFn)SOUND_PLAY)(sound, NULL, 1.0f, 0, -1.0f);
+}
+
+// In the call's place: the game's function, then the voice unless ESI is a mech. [esp+4] the call's argument; the
+// contact is 0x41d890's first, [esp+0x18] here.
+__attribute__((naked)) static void target_on(void) {
+  __asm__(
+      "pushl 4(%esp)\n\t"
+      "movl $0x441780, %eax\n\t"
+      "call *%eax\n\t"
+      "testl %esi, %esi\n\t"
+      "jne 1f\n\t"
+      "pushl 0x18(%esp)\n\t"
+      "call _target_voice\n\t"
+      "popl %ecx\n"
+      "1:\n\t"
+      "ret $4");
+}
+
+static int target_sites(void) {
+  DWORD i;
+  if (!image_covers(TARGET_END) || !bytes_are(TARGET_FN, TARGET_OLD, TARGET_FN_LEN)) return 0;
+  for (i = 0; i < TARGET_SITE_COUNT; i++)
+    if (!bytes_are(TARGET_SITES[i].at, TARGET_SITES[i].bytes, TARGET_SITES[i].n)) return 0;
+  return 1;
+}
+
+static void apply_voice(void) {
+  const DWORD at = TARGET_CALL + 1, value = (DWORD)(ULONG_PTR)target_on - (TARGET_CALL + 5);
+  const BYTE size = 4;
+  if (!target_sites()) {
+    log_line("target voices: no changes: the code differs from Mech3.exe 1.2's", 0, NULL);
+    return;
+  }
+  if (!write_sites(&at, &value, &size, 1)) {
+    log_line("target voices: no changes: can't change the exe's page protection", 0, NULL);
+    return;
+  }
+  FlushInstructionCache(GetCurrentProcess(), NULL, 0);
+  log_line("target voices: vehicle_, turret_ and object_ sounds in sounds.zrd are played", 0, NULL);
+}
+
 static void apply(void) {
   Settings st;
   if (known_exe()) {
@@ -1271,6 +1398,7 @@ static void apply(void) {
   apply_crit();
   apply_beam();
   apply_pitch();
+  apply_voice();
 }
 
 BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {

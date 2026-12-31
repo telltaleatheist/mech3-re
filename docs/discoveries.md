@@ -931,6 +931,10 @@ From the weapon code (weapons.md).
   position. The sound code skips any volume setting for a non-3D sound given a
   position, so it plays at full volume however low you've set the sound. The
   rebuild gives it its volume (found from a player's report, issue #10).
+- **Every 'Mech has its own targeting voice, and they're all the same one.** `sounds.zrd` has a sound per 'Mech
+  (`mech_annihilator`, `mech_madcat`, ...) for the moment you target it, but each names the same recording,
+  "targeting" (`0064.wav`), so likely the names were never recorded. Vehicles, turrets and buildings get no
+  voice at all (0x41d890). Pirate's Moon gave up on the names: it has one sound, `mech_targeting`, for every 'Mech.
 - **Medium sound quality is low quality.** The detail setting picks
   `soundsH.zbd`, `soundsM.zbd` or `soundsL.zbd`, but no medium archive ever
   shipped, so the game moves on to the next one: medium loads the 11 kHz

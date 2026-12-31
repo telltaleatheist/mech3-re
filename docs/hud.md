@@ -1146,6 +1146,9 @@ HUD cases go through `CommandCalls::hud`, which the program answers in
   Shift forms, 0x004d5ee0..0x004d6a80) set through this too, so each new
   target pulses, restarts the lock (the reticle's reset, 0.6 s) and plays its
   mech's own sound (`mech_<name>`); in the port `TargetHooks::target_set`.
+  Any other target plays nothing. The weapon patch's stand-in (1.8.0) adds
+  `vehicle_<type>`, `turret_<name>` and `object_<name>` at the call at
+  0x0041d906 (tools/weapon-patch/README.md); the port doesn't have it.
 - **The held zoom key** (the controls' update 0x00427d60): with the window
   not locked, the click whenever the window's hidden bit (+0x1514 bit 4)
   says the opposite of the key, then vt+0x60(-1) held or vt+0x64 let go,

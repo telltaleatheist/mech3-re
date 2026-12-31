@@ -9,7 +9,8 @@ redirected calls run on made-up definitions and shots. Then MORE_SKINS: the sett
 Mech3Msg.dll, and the AI's cap, Instant Action's clamp, the lobby's colour list and its three names run. Then the
 critical-hit crash fix: CriticalPick's part loop run on
 made-up weapons, against the unpatched exe's. Then the vehicles' lasers, and a designator beam's whole start, frame and
-stop with sounds that play and sounds that can't.
+stop with sounds that play and sounds that can't. Then the target's voice: the player's new target set on every kind of
+entity (the exe's own vtables), what it plays and for which names, against the unpatched exe's.
 
     python tools/weapon-patch/test_proxy.py [--base OTHER.exe] [--breaks WORD]
 
@@ -83,7 +84,11 @@ class Proxied(t.Machine):
             self.prot[page] = RX
         self.before = cpu.read(TEXT[0], TEXT[1])
         self.load(dll)
-        # The designator beams' line, written last, is kept apart: check_pitch and unchanged() check it and its range.
+        # The target voices' line, written last, is kept apart: check_voice and unchanged() check it and its call.
+        self.voice_log, cut = None, self.log.rfind(VOICE_PREFIX)
+        if cut >= 0 and self.log[cut - 2:cut] in (b'', b'\r\n'):
+            self.voice_log, self.log = self.log[cut:].removesuffix(b'\r\n'), self.log[:cut]
+        # So is the designator beams' line, written just before it: check_pitch and unchanged() check it and its range.
         self.pitch_log, cut = None, self.log.rfind(PITCH_PREFIX)
         if cut >= 0 and self.log[cut - 2:cut] in (b'', b'\r\n'):
             self.pitch_log, self.log = self.log[cut:].removesuffix(b'\r\n'), self.log[:cut]
@@ -203,7 +208,7 @@ class Proxied(t.Machine):
         """Each changed code byte, outside the crash fixes' ranges and the skins' sites."""
         return [i + TEXT[0] for i, (x, y) in enumerate(zip(self.before, self.after())) if x != y
                 and i + TEXT[0] not in CRIT_REL and i + TEXT[0] not in BEAM_REL and i + TEXT[0] not in PITCH_REL
-                and i + TEXT[0] not in SKIN_REL]
+                and i + TEXT[0] not in SKIN_REL and i + TEXT[0] not in VOICE_REL]
 
     def skin_bytes(self):
         return {a: self.cpu.read(a, 1)[0] for a in sorted(SKIN_REL)}
@@ -232,6 +237,15 @@ class Proxied(t.Machine):
         old = self.before[PITCH - TEXT[0]:PITCH - TEXT[0] + len(PITCH_NEW)]
         return 'off' if got == (PITCH_OFF_LINE, old) else repr((got[0], got[1].hex()))
 
+    def voice_state(self):
+        """The target voices' line and call: 'on', 'off', or what they hold."""
+        rel, = struct.unpack('<i', self.cpu.read(TARGET_CALL + 1, 4))
+        if self.voice_log == VOICE_ON_LINE and self.dll_base <= TARGET_CALL + 5 + rel < self.dll_end:
+            return 'on'
+        old = self.before[TARGET_CALL + 1 - TEXT[0]:TARGET_CALL + 5 - TEXT[0]]
+        same = self.cpu.read(TARGET_CALL + 1, 4) == old
+        return 'off' if self.voice_log == VOICE_OFF_LINE and same else repr((self.voice_log, hex(rel & 0xffffffff)))
+
     def text_perms(self):
         return {(s, e, p) for s, e, p in self.cpu.uc.mem_regions() if s < TEXT[0] + TEXT[1] and e >= TEXT[0]
                 and not (s == t.IMAGE_BASE and e < TEXT[0])}
@@ -240,11 +254,13 @@ class Proxied(t.Machine):
 def unchanged(m, what, want_log, turrets=False, crit=True):
     """No weapons added. turrets: the exe is one the stand-in knows, so the turret call is redirected all the same
     and the log has the turrets' line after the weapons'; else nothing changes and the log is one line. crit: the
-    critical-hit fix, the vehicles' lasers' and the designator beams' are in all the same; else each says no changes."""
+    critical-hit fix, the vehicles' lasers', the designator beams' and the target voices are in all the same; else each
+    says no changes."""
     out = t.fails(f'{what}: DllMain', m.main_result, 1)
     out += t.fails(f'{what}: the critical-hit fix', m.crit_state(), 'on' if crit else 'off')
     out += t.fails(f"{what}: the vehicles' lasers' fix", m.beam_state(), 'on' if crit else 'off')
     out += t.fails(f"{what}: the designator beams' fix", m.pitch_state(), 'on' if crit else 'off')
+    out += t.fails(f'{what}: the target voices', m.voice_state(), 'on' if crit else 'off')
     changed = [a for a in m.changed() if not (turrets and a in TURRET_REL)]
     if changed:
         out.append(f'{what}: the exe changed at {changed[0]:#x}')
@@ -1968,6 +1984,190 @@ def check_pitch(base_bytes, dll):
     return out
 
 
+# ---- the target's voice (iforce2_proxy.c, a voice that names a vehicle, a turret or an object; README) ----
+
+SET_TARGET, TARGET_CALL = 0x41d890, 0x41d906
+VOICE_REL = frozenset(range(TARGET_CALL + 1, TARGET_CALL + 5))
+VOICE_PREFIX = pi.MARKER + b': target voices: '
+VOICE_ON_LINE = VOICE_PREFIX + b'vehicle_, turret_ and object_ sounds in sounds.zrd are played'
+VOICE_OFF_LINE = VOICE_PREFIX + b"no changes: the code differs from Mech3.exe 1.2's"
+# The bytes it checks besides 0x41d890's whole 170.
+VOICE_SITES = ((0x441780, 9), (0x4e6fe0, 16), (0x56f6f0, 20), (0x4e6d80, 14), (0x4e6db2, 5), (0x40eaa8, 12), (0x40eac0, 9),
+               (0x40eb50, 12), (0x40ead8, 9), (0x40eba3, 12))
+# The exe's own vtables.
+VTABLE = {'mech': 0x5bcef8, 'vehicle': 0x5c88e8, 'field base': 0x5c23d8, 'turret': 0x5c8770, 'target': 0x5ccb90,
+          'trap': 0x5ccc80, 'plain target': 0x5cced8, 'marker': 0x5ccfe0}
+LONG = 'abcdefghijklmnopqrstuvwxyz_01234567'  # 35, a node's longest name
+
+
+class Targets:
+    """The player's mech with its HUD, and the loaded sounds: `names`, each with a subtitle."""
+
+    def __init__(self, m, names, mode=1, opened=True):
+        self.m, cpu, self.calls = m, m.cpu, []
+        self.mech, self.hud = self.entity('mech', 'player'), m.new(0x7000)
+        manager, app = m.new(0x300), m.new(0x100)
+        cpu.u32(self.mech + 0x684, manager)
+        cpu.write(manager + 0x20, b'\1'), cpu.u32(manager + 0x224, self.hud)
+        cpu.u32(app + 0x64, self.mech), cpu.u32(0x5f4c8c, app)
+        self.manager = manager
+        sounds = m.new(0xd0 * (len(names) + 1))
+        self.sound = {}
+        for i, name in enumerate(names):
+            s, said = sounds + i * 0xd0, m.new(0xc)
+            cpu.u32(s + 8, m.string(name)), cpu.u32(s + 0xc, 0x218), cpu.u32(s + 0x54, 0xb0f)
+            cpu.u32(said, 1000 + i), cpu.u32(s + 0xcc, said)  # the subtitle's message id, its delay and next time
+            self.sound[s] = name
+        sets, one = m.new(8), m.new(0x20)
+        cpu.u32(one + 4, len(names)), cpu.u32(one + 8, sounds), cpu.u32(sets, one)
+        cpu.u32(0x72c2ac, sets), cpu.u32(0x72c2b0, sets + 4), cpu.u32(0x72c508, 0)
+        cpu.u32(0x72c2c4, opened), cpu.u32(0x72c2cc, mode)
+        cpu.u32(0x60991c, f2u(1.0)), cpu.write(0x60b878, b'\1')
+        stubbed, m.targets = hasattr(m, 'targets'), self
+        if not stubbed:
+            self.stub()
+
+    def stub(self):
+        m, cpu, uc = self.m, self.m.cpu, self.m.cpu.uc
+
+        def note(call, answer):
+            m.targets.calls.append(call)
+            return answer
+
+        def play(c):  # zSound's start: ECX the sound, EDX the place, the volume and what follows it
+            s = uc.reg_read(UC_X86_REG_ECX)
+            return note(('play', m.targets.sound.get(s, hex(s)), uc.reg_read(UC_X86_REG_EDX), *(c.arg(i) for i in range(4))), 0x5a5a)
+        cpu.stub_function(0x571cc0, play, pop_bytes=0x10)
+        cpu.stub_function(0x4d5e40, lambda c: note(('set', c.arg(0), c.arg(1)), 0x77), pop_bytes=8)
+        cpu.stub_function(0x441780, lambda c: note(
+            ('target on', uc.reg_read(UC_X86_REG_ECX) - m.targets.hud, c.arg(0)), 0x1234), pop_bytes=4)
+        cpu.stub_function(0x40fe50, lambda c: note(('subtitle', c.arg(0)), 0))
+
+    def entity(self, kind, name):
+        """An entity of a class of the exe's, on a node of that name (bytes: the node's as they are; None: no node)."""
+        m, e = self.m, self.m.new(0x800)
+        m.cpu.u32(e, VTABLE.get(kind, kind))
+        if name is not None:
+            node = m.new(0x1000)
+            m.cpu.write(node, name if isinstance(name, bytes) else name.encode() + b'\0')
+            m.cpu.u32(e + 4, node)
+        return e
+
+    def target(self, entity, flag=0, contact=True, mech=None):
+        """0x41d890 with a contact of that entity: what it did, or 'crashed'."""
+        m, cpu, uc = self.m, self.m.cpu, self.m.cpu.uc
+        c = m.new(0x40) if contact else 0
+        if contact:
+            cpu.u32(c + 4, entity)
+        self.calls.clear()
+        kept = (UC_X86_REG_EBX, UC_X86_REG_ESI, UC_X86_REG_EDI, UC_X86_REG_EBP)
+        for i, r in enumerate(kept):
+            uc.reg_write(r, 0x1111 * (i + 1))
+        uc.reg_write(UC_X86_REG_FPTAG, 0xffff)
+        try:
+            cpu.call(SET_TARGET, ecx=mech or self.mech, stack_args=(c, flag))
+        except UcError:
+            return 'crashed'
+        did = [('set', x[1] == c, x[2]) if x[0] == 'set' else x for x in self.calls]
+        return (did, m.eax() & 0xff, [uc.reg_read(r) for r in kept], uc.reg_read(UC_X86_REG_ESP) - STACK_TOP,
+                uc.reg_read(UC_X86_REG_FPTAG))
+
+
+SOUNDS = ('vehicle_bulldog', 'vehicle_bull', 'vehicle_apc_02', 'vehicle_myrmidon', 'vehicle_stealth', 'vehicle_',
+          'turret_tur_srm', 'turret_tur_srm02', 'turret_lastower01_t1', 'turret_lastower', 'turret_choppr', 'turret_',
+          'object_hex', 'object_lastower01', 'object_' + LONG, 'turret_' + LONG, 'object_', 'mech_orion',
+          'vehicle_abcdefghijklmnopqrstuvwxyzabcdefghi', 'bulldog', 'hex02', 'object_bulldog', 'turret_bulldog_01')
+VOICE_CASES = [  # the class, its node's name, the sound that plays
+    ('vehicle', 'bulldog_01', 'vehicle_bulldog'), ('vehicle', 'bulldog_12', 'vehicle_bulldog'),
+    ('vehicle', 'bulldog', 'vehicle_bulldog'), ('vehicle', 'myrmidon_01', 'vehicle_myrmidon'),
+    ('vehicle', 'bulldogs_01', None), ('vehicle', 'Bulldog_01', None), ('vehicle', 'apc_02', None),
+    ('vehicle', 'harasser_01', None), ('vehicle', '_01', None), ('vehicle', '', None), ('vehicle', None, None),
+    ('vehicle', 'abcdefghijklmnopqrstuvwxyzabcdefghi', 'vehicle_abcdefghijklmnopqrstuvwxyzabcdefghi'),
+    ('field base', 'bulldog_03', 'vehicle_bulldog'), ('field base', 'mobilehq_01', None),
+    ('turret', 'tur_srm01', 'turret_tur_srm'), ('turret', 'tur_srm02', 'turret_tur_srm02'),
+    ('turret', 'tur_srm', 'turret_tur_srm'), ('turret', 'tur_sr', None), ('turret', 'tur_lbx01', None),
+    ('turret', 'lastower01_t1', 'turret_lastower01_t1'), ('turret', 'lastower01_t2', 'turret_lastower'),
+    ('turret', 'choppr06', 'turret_choppr'), ('turret', 'bulldog_01', 'turret_bulldog_01'), ('turret', '', None),
+    ('turret', None, None), ('turret', LONG, 'turret_' + LONG), ('turret', LONG.encode() + b'Z' * 0xf00, 'turret_' + LONG),
+    ('target', 'hex02', 'object_hex'), ('target', 'lastower01', 'object_lastower01'), ('target', 'lastower02', None),
+    ('target', LONG, 'object_' + LONG), ('target', '', None), ('target', None, None), ('trap', 'hex05', 'object_hex'),
+    ('plain target', 'hex02', None), ('marker', 'hex02', None),
+]
+
+
+def played(name):
+    """What a sound's start and its subtitle look like: volume 1, no place, as the mech's own."""
+    return [('play', name, 0, f2u(1.0), 0, f2u(-1.0), 0), ('subtitle', 1000 + SOUNDS.index(name))] if name else []
+
+
+def check_voice(base_bytes, dll):
+    out = []
+    m, plain = Proxied(base_bytes, dll, [PPC]), t.Machine(base_bytes)
+    out += t.fails('the target voices', m.voice_state(), 'on')
+    out += protections(m, 'the target voices')
+    base = [('set', True, 0), ('target on', 0x410c, 1)]
+    left = (0x77, [0x1111, 0x2222, 0x3333, 0x4444], -0x1000, 0xffff)
+    for mode in (0, 1):
+        ours, theirs = Targets(m, SOUNDS, mode), Targets(plain, SOUNDS, mode)
+        for kind, name, want in VOICE_CASES:
+            what = f'targeting {kind} {name!r}, mode {mode}'
+            out += t.fails(what, ours.target(ours.entity(kind, name)), (base + played(want), *left))
+            out += t.fails(f'the original, {what}', theirs.target(theirs.entity(kind, name)), (base, *left))
+        # A vehicle's base that no class answers for, and what plays nothing in the original: as the original.
+        for x in (ours, theirs):
+            x.kinds = {'a base': thing(x.m, 0x800, {})}
+            e = x.kinds['a base']
+            vt = x.m.r32(e)
+            for slot in (0x2c, 0x40):
+                x.m.cpu.u32(vt + slot, getter(x.m, e))
+            for slot in (0x48, 0x50, 0x60, 0xdc, 0xec):
+                x.m.cpu.u32(vt + slot, getter(x.m, 0))
+            node = x.m.new(0x40)
+            x.m.cpu.write(node, b'bulldog_01\0'), x.m.cpu.u32(e + 4, node)
+        out += t.fails(f"a vehicle's base, mode {mode}", ours.target(ours.kinds['a base']), (base, *left))
+        # A mech: its own sound, the same call for call.
+        for x in (ours, theirs):
+            x.orion = x.entity('mech', 'orion_01')
+            own = x.m.new(0x300)
+            x.m.cpu.u32(x.orion + 0x684, own)
+            x.m.cpu.u32(own + 0x28 + 4 * 0x18, next(s for s, n in x.sound.items() if n == 'mech_orion'))
+        for what, args in {'a mech': {}, 'a mech, flag 1': {'flag': 1}}.items():
+            got, want = (x.target(x.orion, **args) for x in (ours, theirs))
+            out += t.fails(f'{what}, mode {mode}', got, want)
+        out += t.fails("the original's mech sound", theirs.target(theirs.orion)[0], base + played('mech_orion'))
+        for what, args in {'no contact': {'contact': False}, 'a contact of nothing': {}}.items():
+            got, want = (x.target(0, **args) for x in (ours, theirs))
+            out += t.fails(f'{what}, mode {mode}', got, want)
+        # Flag 1, another mech than the player's, no HUD, the sound system closed: no voice.
+        for what in ('flag 1', "another mech's target", 'no HUD', 'the sound system closed'):
+            got = []
+            for x in (ours, theirs):
+                if what == 'no HUD':
+                    x.m.cpu.write(x.manager + 0x20, b'\0')
+                if what == 'the sound system closed':
+                    x.m.cpu.write(x.manager + 0x20, b'\1'), x.m.cpu.u32(0x72c2c4, 0)
+                got.append(x.target(x.entity('vehicle', 'bulldog_01'), flag=int(what == 'flag 1'),
+                                    mech=x.orion if what.startswith('another') else None))
+            out += t.fails(f'{what}, mode {mode}', *got)
+    # No such sound loaded, as with the game's own sounds.zrd: nothing.
+    bare = Targets(m, ('mech_orion', 'mech_engine'))
+    for kind, name, _ in VOICE_CASES:
+        out += t.fails(f'no sounds, {kind} {name!r}', bare.target(bare.entity(kind, name)), (base, *left))
+    # A byte it relies on different: the call left alone, the rest as usual.
+    sites = {SET_TARGET + i for i in (*range(0, 170, 9), 169)} | set(range(TARGET_CALL, TARGET_CALL + 5))
+    for a, n in VOICE_SITES:
+        sites |= {a, a + n // 2, a + n - 1}
+    for site in sorted(sites):
+        def edit(cpu, site=site):
+            cpu.write(site, bytes([cpu.read(site, 1)[0] ^ 1]))
+        e = Proxied(base_bytes, dll, [PPC], edit=edit)
+        out += t.fails(f'target voices site {site:#x} different', e.voice_state(), 'off')
+        out += t.fails(f"site {site:#x} different: the designator beams' fix", e.pitch_state(), 'on')
+        out += t.fails(f'site {site:#x} different: the weapons', e.log.split(b'\r\n')[0],
+                       pi.MARKER + b': weapons in the lab: 38')
+    return out
+
+
 def suite(base_bytes, dll):
     out = check_exports(dll)
     out += check_skins(base_bytes, dll)
@@ -1975,6 +2175,7 @@ def suite(base_bytes, dll):
     out += check_crit(base_bytes, dll)
     out += check_beam(base_bytes, dll)
     out += check_pitch(base_bytes, dll)
+    out += check_voice(base_bytes, dll)
     out += check_turrets(base_bytes, dll)
     out += check_ecm(base_bytes, dll)
     out += check_flyout(base_bytes, dll)
@@ -2175,6 +2376,36 @@ BREAKS = COUNT_BREAKS + [
     ('TAG: esi and edi swapped', '{0x56, 0x57, 0xe3', '{0x57, 0x56, 0xe3'),
     ('TAG: the last byte not written', 'value[n] = PITCH_NEW[i], sizes[n++] = 1;', 'value[n] = PITCH_OLD[i], sizes[n++] = 1;'),
     ('TAG: the line lost', 'log_line("designator beams: a TAG-type beam whose sound can\'t play fires without it (the crash fix)", 0, NULL);', ''),
+    ('VOICE left out', '  apply_voice();\n', '\n'),
+    ('VOICE: the image unchecked', '!image_covers(TARGET_END) || ', ''),
+    ('VOICE: the function unchecked', ' || !bytes_are(TARGET_FN, TARGET_OLD, TARGET_FN_LEN)', ''),
+    ('VOICE: its last byte unchecked', 'TARGET_OLD, TARGET_FN_LEN)', 'TARGET_OLD, TARGET_FN_LEN - 1)'),
+    ('VOICE: the functions it calls unchecked', 'i < TARGET_SITE_COUNT', 'i < 0'),
+    ('VOICE: their last bytes unchecked', 'TARGET_SITES[i].bytes, TARGET_SITES[i].n)', 'TARGET_SITES[i].bytes, TARGET_SITES[i].n - 1)'),
+    ("VOICE: the game's function not run", '"call *%eax\\n\\t"\n      "testl', '"popl %eax\\n\\t"\n      "testl'),
+    ("VOICE: the call's argument lost", '"pushl 4(%esp)\\n\\t"\n      "movl $0x441780', '"pushl $0\\n\\t"\n      "movl $0x441780'),
+    ('VOICE: the argument left on the stack', '"1:\\n\\t"\n      "ret $4");\n}\n\nstatic int target_sites', '"1:\\n\\t"\n      "ret");\n}\n\nstatic int target_sites'),
+    ('VOICE: another word for the contact', '"pushl 0x18(%esp)', '"pushl 0x14(%esp)'),
+    ('VOICE: no contact read', 'if (!contact || !(entity', 'if (!(entity'),
+    ('VOICE: no entity read', 'if (!contact || !(entity = ((GetFn)CONTACT_ENTITY)(contact))) return;', 'if (!contact) return;\n  entity = ((GetFn)CONTACT_ENTITY)(contact);'),
+    ('VOICE: no node read', '  if (!name) return;\n', ''),
+    ('VOICE: a long name runs on', 'n < NODE_NAME - 1 && name[n]', 'name[n]'),
+    ('VOICE: a name cut short', 'n < NODE_NAME - 1 && name[n]', 'n < NODE_NAME - 2 && name[n]'),
+    ("VOICE: a vehicle's whole name", 'target_sound("vehicle_", name, type, 0)', 'target_sound("vehicle_", name, n, 0)'),
+    ("VOICE: a vehicle by its type's start", 'target_sound("vehicle_", name, type, 0)', 'target_sound("vehicle_", name, type, 1)'),
+    ("VOICE: a turret by its whole name alone", 'target_sound("turret_", name, n, 1)', 'target_sound("turret_", name, n, 0)'),
+    ("VOICE: an object by its whole name alone", 'target_sound("object_", name, n, 1)', 'target_sound("object_", name, n, 0)'),
+    ('VOICE: an empty name looked up', 'for (; n && !sound; n = shorter ? n - 1 : 0) {', 'for (i = 1; i && !sound; i = shorter && n, n = i ? n - 1 : 0) {'),
+    ('VOICE: the shortest start first', '  for (; n && !sound; n = shorter ? n - 1 : 0) {\n    text[at + n] = 0;', '  for (i = 1; i <= n && !sound; i++) {\n    text[at + (shorter ? i : n)] = 0;'),
+    ('VOICE: no turret', 'if (entity_as(entity, 0x48))', 'if (0)'),
+    ('VOICE: no vehicle', '(thing = entity_as(entity, 0x40)) != NULL', '(thing = NULL) != NULL'),
+    ('VOICE: no object', '(thing = entity_as(entity, 0x60)) != NULL', '(thing = NULL) != NULL'),
+    ("VOICE: a vehicle's base taken for one", 'entity_as(thing, 0xec) ?', '1 ?'),
+    ('VOICE: a marker taken for an object', 'entity_as(thing, 0xdc) ?', '1 ?'),
+    ('VOICE: another volume', '(sound, NULL, 1.0f, 0, -1.0f)', '(sound, NULL, 0.5f, 0, -1.0f)'),
+    ('VOICE: the last number lost', '(sound, NULL, 1.0f, 0, -1.0f)', '(sound, NULL, 1.0f, 0, 0.0f)'),
+    ('VOICE: a place', '(sound, NULL, 1.0f, 0, -1.0f)', '(sound, entity, 1.0f, 0, -1.0f)'),
+    ('VOICE: the line lost', 'log_line("target voices: vehicle_, turret_ and object_ sounds in sounds.zrd are played", 0, NULL);', ''),
 ]
 
 
