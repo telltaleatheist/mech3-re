@@ -31,6 +31,7 @@ Made with AI assistance, by Claude.
 | The crash on a critical hit after an arm with hand weapons is lost | fixed | as in the original |
 | The crash when a vehicle armed with a laser (a mod's `vehicle.zrd`) fires | fixed | as in the original |
 | The crash when a TAG-type weapon (`DESIGNATE`) fires and its sound can't play | fixed | as in the original |
+| Mission 1 without a mech when the Bushwacker has 16 or more skins ("Failed to create player") | fixed | as in the original |
 
 Use the stand-in unless you have a reason not to. Use the patched copy if your antivirus objects, or you want one file
 you can start beside the original.
@@ -53,8 +54,8 @@ start: restore it (below) or take it out of quarantine.
 
 **If the game says `IFORCE2o.dll` was not found,** the stand-in is in the game folder without the original beside it. Put the original `IFORCE2.dll` back, 61,440 bytes, then run `install.cmd`.
 
-To change your rows, edit `weapon-rows.txt` in the game folder with any text editor. Each time the game starts, the stand-in writes eleven lines to `weapon-patch.log` beside it: how many weapons it added or why it added none, such as
-`weapon-rows.txt line 3: family is not 0..14`, then whether it reads the turrets' `PITCH`, then whether `ECM_HIDE` is on, then whether `FLYOUT_HEALTH_DECIMALS` is, then whether `FLYOUT_IGNORE_OWN` is, then whether `MORE_SKINS` is, then whether `SKIN_SLOTS` is, then whether the critical-hit crash fix is in, then whether the one for vehicles' lasers is, then whether the one for TAG-type weapons is, then whether the target voices are.
+To change your rows, edit `weapon-rows.txt` in the game folder with any text editor. Each time the game starts, the stand-in writes twelve lines to `weapon-patch.log` beside it: how many weapons it added or why it added none, such as
+`weapon-rows.txt line 3: family is not 0..14`, then whether it reads the turrets' `PITCH`, then whether `ECM_HIDE` is on, then whether `FLYOUT_HEALTH_DECIMALS` is, then whether `FLYOUT_IGNORE_OWN` is, then whether `MORE_SKINS` is, then whether `SKIN_SLOTS` is, then whether the critical-hit crash fix is in, then whether the one for vehicles' lasers is, then whether the one for TAG-type weapons is, then whether the one for new campaigns is, then whether the target voices are.
 
 **A line in `weapon-patch-settings.txt` it doesn't know** (a setting from a newer version, or a misspelled one; the
 names are in capitals) is skipped, and the log says so before the `ECM_HIDE` line, with its line number:
@@ -399,6 +400,28 @@ already. The stand-in replaces the 17 bytes from 0x56f280 with `push esi; push e
 test eax,eax; jne 0x56f299` and six `nop`s, 0x56f299 being where the function already gives up with -1; no caller reads
 that. As with the other two fixes, it does so on any exe at 0x400000 whose bytes there, and the 16 after them, are as 1.2
 has them; otherwise its log says so and the code is as in the original. The patched copy doesn't have it.
+
+### Mission 1 without a mech, when the Bushwacker has 16 or more skins (always on)
+
+In the original, a Bushwacker with 16 or more named skins (`MSG_SKIN_...` in `dfn_bushwacker.zrd`; the game's own has 8)
+can leave mission 1 without a mech: after LAUNCH the game says "Failed to create player[ notmech ]" and the mission
+doesn't start. It happens to the first pilot the game loads after it starts, so it can come when you play mission 1 again
+and not with a new pilot. Only the Bushwacker counts, because it's the mech a new campaign gives you.
+
+With fewer skins, but 16 or more `MSG_` names of skins and loadouts together, the same fault can give you the Bushwacker with
+the parts of another of its loadouts.
+
+From v1.9.1 the stand-in fixes both, always, with no setting. If you can't use the stand-in, keep the Bushwacker at 15
+skins or fewer. It changes nothing on disk, and a campaign already past mission 1 isn't touched.
+
+How: a new campaign (0x4345a0) asks for the text "Primary" (message 0xf20), then twice has the Bushwacker with the loadout of that
+name put in its store, and takes one mech back. The game keeps only the last 16 texts it was asked for (0x576040). The
+first use of a mech reads its file, which asks for the text of each of its skins and loadouts, so the 16th writes over
+"Primary" before it's looked up: the first mech isn't added, the second is, and the one taken back is the last. The
+stand-in sends the first call for the text (0x4346b0) through a few instructions of its own that have the file read
+before it. The same read happened a moment later anyway. As with the other fixes, it does so on any exe at 0x400000 whose
+bytes there, and in the two functions it calls, are as 1.2 has them; otherwise its log says so and the code is as in the
+original. The patched copy doesn't have it.
 
 ### Building it yourself
 
@@ -1098,6 +1121,15 @@ As of 2026-11-05:
   mech's gets, and the unpatched exe plays nothing. A mech, another mech's target, no HUD, no target, the sound system
   closed and no such sounds do as in the unpatched exe. Any one of 55 bytes sampled from those it relies on that differs
   leaves the code as in the original, with the other fixes still in. 30 deliberate breaks were all caught. Not yet run on a real game.
+- **Mission 1 without a mech (2027-01-01), in the emulator with the built DLL:** the four bytes of the call at 0x4346b0
+  change, nothing else in the exe does, and the code pages go back to read-and-execute. The game's own new campaign, with
+  its own 16 texts and its own reading of the Bushwacker's file, is run with 8, 15, 16, 19, 20 and 40 skins, and with 5 to 9
+  named loadouts, the file read before and not (`test_new_campaign.py`; finding the file, its texts and the saved loadouts are
+  made up). With the stand-in every one gives the store of the unchanged file: one Bushwacker, the parts of its "Primary"
+  loadout, the starting ammunition. The unpatched exe with the file not read has no mech from 16 skins on, and another
+  loadout's parts with 8 skins and 8 or 9 loadouts. Other missions start as before. Any byte of the code it replaces, or of
+  those sampled in the two functions it calls, that differs leaves the code as in the original, with the other fixes still
+  in. 14 deliberate breaks were all caught. Not yet run on a real game.
 - **SKIN_SLOTS (2026-12-31), in the emulator with the built DLL:** the exe's own mech lab is built whole from
   `dlgMechLabII.zrd`, its pictures, sounds, tonnage and campaign store made up, its slots really counted. With a skin that
   costs nothing, the same random presses give the same screens with the stand-in and without. With every mech wearing
@@ -1162,6 +1194,7 @@ As of 2026-11-05:
     python tools/weapon-patch/test_weapon_patch.py
     python tools/weapon-patch/test_proxy.py
     python tools/weapon-patch/test_skin_slots.py
+    python tools/weapon-patch/test_new_campaign.py
     python tools/weapon-patch/test_new_weapon.py
     python tools/weapon-patch/test_weapon_check.py
     python tools/weapon-patch/test_gamez_check.py
@@ -1187,6 +1220,7 @@ As of 2026-11-05:
 
 `test_skin_slots.py` runs the mech lab with `SKIN_SLOTS` on; it also needs the rebuild's probe library in `build/` and the exe's
 disassembly, as `tests/differential/test_lab_screen.py` does.
+`test_new_campaign.py` runs a new campaign with a made-up Bushwacker file; it needs the probe library and mingw.
 
 `test_weapon_check.py` needs Node and no game files: it runs `check_weapons.py` and the page's `web/weapon-check.js` on the same
 made-up files, wants the same output from both, and switches off each of their checks in turn to show the cases catch it. It

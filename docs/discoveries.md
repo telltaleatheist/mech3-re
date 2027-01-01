@@ -2127,6 +2127,14 @@ From the mech definitions (mechdef-head.md).
   mechs) are thrown away. Whether the mech lab uses this limit is not traced.
 - **The Elemental has no crouch height or engine range** in its file, so it
   gets the defaults (1.0, 10..400).
+- **Too many paint jobs can lose you your first mech.** The game remembers only
+  the last 16 pieces of text it looked up. A new campaign looks up "Primary",
+  the loadout to give you, then opens the Bushwacker's file, which looks up
+  the name of every skin in it. The game's own Bushwacker has 8, so nobody
+  noticed. Give it 16 and "Primary" is forgotten: mission 1 stops with
+  "Failed to create player[ notmech ]". Only the first pilot loaded after the
+  game starts is hit. (Seen by running the original's code; the weapon patch
+  fixes it from 1.9.1.)
 - **Saved loadouts are tamper-checked.** The mech lab's loadouts go to
   `configs\<mech>.mw3`, with a CRC-32 checksum. Edit one by hand and the game
   silently drops it at load. The game also re-checks weight (0.24 t of

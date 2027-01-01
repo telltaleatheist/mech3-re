@@ -99,6 +99,21 @@ mech_names.h's roster) with their "Primary" loadout (message 0xf20, through
 weapon 0x11, 4000 for 0x15, 1000 for 2 (the mech lab's weapon list: LRM-5,
 machine gun, AC/10).
 
+0x00576040 keeps a message's text in one of 16 buffers, used in turn, and
+0x004733b0's 0x004846a0 reads the Bushwacker's file on its first use, which
+asks for the text of each skin and loadout in it (0x0046be86, 0x0046c274;
+a name the DLL lacks asks for none). The 16th text is written over "Primary"
+before 0x00424e90 compares it. With 16 or more skins (stock has 8) no
+loadout has that name, the first add fails, the second works, and the mech
+taken back is the only one: slot 0 is emptied at the briefing and the
+mission start says "Failed to create player[ notmech ]" (0x00491294,
+message 0xf30). When the 16th is another loadout's name, that loadout is
+added. A file read earlier in the run does neither, so only the first pilot
+made or listed is hit. The weapon patch's stand-in (1.9.1) has the file read
+before the first 0x00576040 (0x004346b0; test_new_campaign.py). The debug
+menu's 0x004836e0 does the same with any mech; no other direct caller keeps
+a text across a mech's first read.
+
 A **campaign read** (0x00434820 runs the read, 0x00434ae0) ends with
 0x00434cb0: the stores +0x50 and +0x78 are added to the campaign's own store
 (each item by its count), then those two and +0x64 emptied, and +0xa8 set to

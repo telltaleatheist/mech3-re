@@ -10,7 +10,8 @@ Mech3Msg.dll, and the AI's cap, Instant Action's clamp, the lobby's colour list 
 SKIN_SLOTS: the settings line and the code it changes (test_skin_slots.py runs the lab with it). Then the
 critical-hit crash fix: CriticalPick's part loop run on
 made-up weapons, against the unpatched exe's. Then the vehicles' lasers, and a designator beam's whole start, frame and
-stop with sounds that play and sounds that can't. Then the target's voice: the player's new target set on every kind of
+stop with sounds that play and sounds that can't. Then a new campaign's call (test_new_campaign.py runs the campaign
+with it). Then the target's voice: the player's new target set on every kind of
 entity (the exe's own vtables), what it plays and for which names, against the unpatched exe's.
 
     python tools/weapon-patch/test_proxy.py [--base OTHER.exe] [--breaks WORD]
@@ -89,6 +90,10 @@ class Proxied(t.Machine):
         self.voice_log, cut = None, self.log.rfind(VOICE_PREFIX)
         if cut >= 0 and self.log[cut - 2:cut] in (b'', b'\r\n'):
             self.voice_log, self.log = self.log[cut:].removesuffix(b'\r\n'), self.log[:cut]
+        # So is the new campaigns' line, written just before it: check_campaign and unchanged() check it and its call.
+        self.campaign_log, cut = None, self.log.rfind(CAMPAIGN_PREFIX)
+        if cut >= 0 and self.log[cut - 2:cut] in (b'', b'\r\n'):
+            self.campaign_log, self.log = self.log[cut:].removesuffix(b'\r\n'), self.log[:cut]
         # So is the designator beams' line, written just before it: check_pitch and unchanged() check it and its range.
         self.pitch_log, cut = None, self.log.rfind(PITCH_PREFIX)
         if cut >= 0 and self.log[cut - 2:cut] in (b'', b'\r\n'):
@@ -213,7 +218,8 @@ class Proxied(t.Machine):
         """Each changed code byte, outside the crash fixes' ranges and the skins' sites."""
         return [i + TEXT[0] for i, (x, y) in enumerate(zip(self.before, self.after())) if x != y
                 and i + TEXT[0] not in CRIT_REL and i + TEXT[0] not in BEAM_REL and i + TEXT[0] not in PITCH_REL
-                and i + TEXT[0] not in SKIN_REL and i + TEXT[0] not in VOICE_REL and i + TEXT[0] not in SLOT_REL]
+                and i + TEXT[0] not in SKIN_REL and i + TEXT[0] not in VOICE_REL and i + TEXT[0] not in CAMPAIGN_REL
+                and i + TEXT[0] not in SLOT_REL]
 
     def skin_bytes(self):
         return {a: self.cpu.read(a, 1)[0] for a in sorted(SKIN_REL)}
@@ -251,6 +257,15 @@ class Proxied(t.Machine):
         same = self.cpu.read(TARGET_CALL + 1, 4) == old
         return 'off' if self.voice_log == VOICE_OFF_LINE and same else repr((self.voice_log, hex(rel & 0xffffffff)))
 
+    def campaign_state(self):
+        """The new campaigns' line and call: 'on', 'off', or what they hold."""
+        rel, = struct.unpack('<i', self.cpu.read(CAMPAIGN_CALL + 1, 4))
+        if self.campaign_log == CAMPAIGN_ON_LINE and self.dll_base <= CAMPAIGN_CALL + 5 + rel < self.dll_end:
+            return 'on'
+        old = self.before[CAMPAIGN_CALL + 1 - TEXT[0]:CAMPAIGN_CALL + 5 - TEXT[0]]
+        same = self.cpu.read(CAMPAIGN_CALL + 1, 4) == old
+        return 'off' if self.campaign_log == CAMPAIGN_OFF_LINE and same else repr((self.campaign_log, hex(rel & 0xffffffff)))
+
     def text_perms(self):
         return {(s, e, p) for s, e, p in self.cpu.uc.mem_regions() if s < TEXT[0] + TEXT[1] and e >= TEXT[0]
                 and not (s == t.IMAGE_BASE and e < TEXT[0])}
@@ -259,12 +274,13 @@ class Proxied(t.Machine):
 def unchanged(m, what, want_log, turrets=False, crit=True):
     """No weapons added. turrets: the exe is one the stand-in knows, so the turret call is redirected all the same
     and the log has the turrets' line after the weapons'; else nothing changes and the log is one line. crit: the
-    critical-hit fix, the vehicles' lasers', the designator beams' and the target voices are in all the same; else each
-    says no changes."""
+    critical-hit fix, the vehicles' lasers', the designator beams', the new campaigns' and the target voices are in all the
+    same; else each says no changes."""
     out = t.fails(f'{what}: DllMain', m.main_result, 1)
     out += t.fails(f'{what}: the critical-hit fix', m.crit_state(), 'on' if crit else 'off')
     out += t.fails(f"{what}: the vehicles' lasers' fix", m.beam_state(), 'on' if crit else 'off')
     out += t.fails(f"{what}: the designator beams' fix", m.pitch_state(), 'on' if crit else 'off')
+    out += t.fails(f'{what}: the new campaigns', m.campaign_state(), 'on' if crit else 'off')
     out += t.fails(f'{what}: the target voices', m.voice_state(), 'on' if crit else 'off')
     changed = [a for a in m.changed() if not (turrets and a in TURRET_REL)]
     if changed:
@@ -2065,6 +2081,31 @@ def check_pitch(base_bytes, dll):
     return out
 
 
+# ---- a new campaign without a mech (iforce2_proxy.c; README); test_new_campaign.py runs the campaign ----
+
+CAMPAIGN_CODE, CAMPAIGN_CALL = 0x4346ab, 0x4346b0
+CAMPAIGN_REL = frozenset(range(CAMPAIGN_CALL + 1, CAMPAIGN_CALL + 5))
+CAMPAIGN_PREFIX = pi.MARKER + b': new campaigns: '
+CAMPAIGN_ON_LINE = CAMPAIGN_PREFIX + b"the first mech's file is read before its loadout's name is asked for (the crash fix)"
+CAMPAIGN_OFF_LINE = CAMPAIGN_PREFIX + b"no changes: the code differs from Mech3.exe 1.2's"
+
+
+def check_campaign(base_bytes, dll):
+    m = Proxied(base_bytes, dll, [PPC])
+    out = t.fails('the new campaigns', m.campaign_state(), 'on') + protections(m, 'the new campaigns')
+    # A byte it relies on different: the call left alone, the rest as usual. The functions' bytes past their first 20 are
+    # the other hooks' too, or nobody's.
+    for site in (*range(CAMPAIGN_CODE, CAMPAIGN_CODE + 49), 0x4846a0, 0x4846b4, 0x4846c3, 0x576040, 0x576053):
+        def edit(cpu, site=site):
+            cpu.write(site, bytes([cpu.read(site, 1)[0] ^ 1]))
+        e = Proxied(base_bytes, dll, [PPC], edit=edit)
+        out += t.fails(f'new campaigns site {site:#x} different', e.campaign_state(), 'off')
+        out += t.fails(f'site {site:#x} different: the target voices', e.voice_state(), 'on')
+        out += t.fails(f'site {site:#x} different: the weapons', e.log.split(b'\r\n')[0],
+                       pi.MARKER + b': weapons in the lab: 38')
+    return out
+
+
 # ---- the target's voice (iforce2_proxy.c, a voice that names a vehicle, a turret or an object; README) ----
 
 SET_TARGET, TARGET_CALL = 0x41d890, 0x41d906
@@ -2257,6 +2298,7 @@ def suite(base_bytes, dll):
     out += check_crit(base_bytes, dll)
     out += check_beam(base_bytes, dll)
     out += check_pitch(base_bytes, dll)
+    out += check_campaign(base_bytes, dll)
     out += check_voice(base_bytes, dll)
     out += check_turrets(base_bytes, dll)
     out += check_ecm(base_bytes, dll)
@@ -2501,6 +2543,13 @@ BREAKS = COUNT_BREAKS + [
     ('SLOTS: a call missed', ', 0x4571adu};', '};'),
     ('SLOTS: the line lost', 'log_line("SKIN_SLOTS: free slots a mech in this skin loses in the mech lab:", st->slots, st->skin_key);', ''),
     ('VOICE: the line lost', 'log_line("target voices: vehicle_, turret_ and object_ sounds in sounds.zrd are played", 0, NULL);', ''),
+    ('CAMPAIGN left out', '  apply_campaign();\n', '\n'),
+    ('CAMPAIGN: the image unchecked', '!image_covers(CAMPAIGN_END) || ', ''),
+    ('CAMPAIGN: the code unchecked', ' || !bytes_are(CAMPAIGN_CODE, CAMPAIGN_OLD, CAMPAIGN_LEN)', ''),
+    ('CAMPAIGN: its last byte unchecked', 'CAMPAIGN_OLD, CAMPAIGN_LEN)', 'CAMPAIGN_OLD, CAMPAIGN_LEN - 1)'),
+    ('CAMPAIGN: the functions it calls unchecked', 'i < CAMPAIGN_SITE_COUNT', 'i < 0'),
+    ('CAMPAIGN: their last bytes unchecked', 'CAMPAIGN_SITES[i].bytes, CAMPAIGN_SITES[i].n)', 'CAMPAIGN_SITES[i].bytes, CAMPAIGN_SITES[i].n - 1)'),
+    ('CAMPAIGN: the line lost', 'log_line("new campaigns: the first mech\'s file is read before its loadout\'s name is asked for (the crash fix)", 0, NULL);', ''),
 ]
 
 

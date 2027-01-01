@@ -3,14 +3,14 @@
 // decimal FLYOUT_HEALTH as a decimal, keeps a shooter's shots off its own shootable ones, and gives the AI, Instant
 // Action and the lobby more than 8 skins, and has a skin take critical slots in the mech lab (all five in
 // weapon-patch-settings.txt), and fixes the crash on a critical hit after an arm with hand weapons is lost, the one
-// when a vehicle fires a laser and the one when a designator beam's sound can't play, and plays a sound that names a
-// targeted vehicle, turret or object, leaving Mech3.exe untouched on disk. Its exports forward to the renamed original
-// (iforce2_proxy.def). See ../README.md.
+// when a vehicle fires a laser, the one when a designator beam's sound can't play and a new campaign without a mech, and
+// plays a sound that names a targeted vehicle, turret or object, leaving Mech3.exe untouched on disk. Its exports
+// forward to the renamed original (iforce2_proxy.def). See ../README.md.
 //
 // It runs before the game's entry point. Whatever goes wrong, it changes nothing, writes why to
 // weapon-patch.log beside it (a line each for the weapons, the turrets, ECM, FLYOUT_HEALTH, FLYOUT_IGNORE_OWN,
-// MORE_SKINS, SKIN_SLOTS, critical hits, vehicles' lasers, designator beams and target voices), and lets the game run
-// as it is: it never fails the load.
+// MORE_SKINS, SKIN_SLOTS, critical hits, vehicles' lasers, designator beams, new campaigns and target voices), and lets
+// the game run as it is: it never fails the load.
 #include <windows.h>
 
 #define IMAGE 0x400000u
@@ -1511,6 +1511,67 @@ static void apply_pitch(void) {
   log_line("designator beams: a TAG-type beam whose sound can't play fires without it (the crash fix)", 0, NULL);
 }
 
+// ---- a new campaign without a mech: CampaignGame's constructor (0x4345a0), always on ----
+
+// Operation 1, mission 1's store gets two Bushwackers by their loadout's name, message 0xf20, less one. 0x576040 keeps
+// the last 16 texts, and the first use of a mech reads its file, which asks for each skin's and loadout's text: with 16
+// or more, the name is written over before it is looked up, the first mech isn't added and none is left ("Failed to
+// create player[ notmech ]"). The first call for the name now has the file read before it (docs/pilot.md).
+#define CAMPAIGN_CODE 0x4346abu  // mov ecx,0xf20; the call; 0x4733b0(3, name); the same again; 0x472a30(3)
+#define CAMPAIGN_LEN 49u
+#define CAMPAIGN_CALL 0x4346b0u
+#define CAMPAIGN_END 0x576054u   // past the last byte it checks
+
+static const BYTE CAMPAIGN_OLD[CAMPAIGN_LEN] = {
+    0xb9, 0x20, 0x0f, 0x00, 0x00, 0xe8, 0x8b, 0x19, 0x14, 0x00, 0x50, 0x6a, 0x03, 0x8b, 0xcf, 0xe8, 0xf1,
+    0xec, 0x03, 0x00, 0xb9, 0x20, 0x0f, 0x00, 0x00, 0xe8, 0x77, 0x19, 0x14, 0x00, 0x50, 0x6a, 0x03, 0x8b,
+    0xcf, 0xe8, 0xdd, 0xec, 0x03, 0x00, 0x6a, 0x03, 0x8b, 0xcf, 0xe8, 0x54, 0xe3, 0x03, 0x00};
+
+// The functions ours calls, as Mech3.exe 1.2 has them.
+static const struct { DWORD at, n; BYTE bytes[36]; } CAMPAIGN_SITES[] = {
+    {MECH_DEF, 36, {0x33, 0xc0, 0x85, 0xc9, 0x7c, 0x2b, 0x83, 0xf9, 0x13, 0x7d, 0x26, 0x8d, 0x04, 0x49, 0x56, 0x8d,
+            0x34, 0x80, 0x8b, 0x04, 0xb5, 0xb0, 0x60, 0x5e, 0x00, 0x85, 0xc0, 0x75, 0x0c, 0xe8, 0xde, 0x70,
+            0xfe, 0xff, 0x89, 0x04}},  // a mech's definition, its file read the first time
+    {SKIN_NAME, 20, {0xa1, 0x84, 0xe6, 0x72, 0x00, 0x56, 0x57, 0x33, 0xff, 0x40, 0x51, 0x99, 0x33, 0xc2, 0x68, 0x00,
+            0x02, 0x00, 0x00, 0x2b}},  // a message's text
+};
+#define CAMPAIGN_SITE_COUNT (sizeof CAMPAIGN_SITES / sizeof CAMPAIGN_SITES[0])
+
+// In the call's place, ECX the message's id: the Bushwacker's (mech 3) definition asked for, then the game's.
+__attribute__((naked)) static void campaign_name(void) {
+  __asm__(
+      "pushl %ecx\n\t"
+      "movl $3, %ecx\n\t"
+      "movl $0x4846a0, %eax\n\t"
+      "call *%eax\n\t"
+      "popl %ecx\n\t"
+      "movl $0x576040, %eax\n\t"
+      "jmp *%eax");
+}
+
+static int campaign_sites(void) {
+  DWORD i;
+  if (!image_covers(CAMPAIGN_END) || !bytes_are(CAMPAIGN_CODE, CAMPAIGN_OLD, CAMPAIGN_LEN)) return 0;
+  for (i = 0; i < CAMPAIGN_SITE_COUNT; i++)
+    if (!bytes_are(CAMPAIGN_SITES[i].at, CAMPAIGN_SITES[i].bytes, CAMPAIGN_SITES[i].n)) return 0;
+  return 1;
+}
+
+static void apply_campaign(void) {
+  const DWORD at = CAMPAIGN_CALL + 1, value = (DWORD)(ULONG_PTR)campaign_name - (CAMPAIGN_CALL + 5);
+  const BYTE size = 4;
+  if (!campaign_sites()) {
+    log_line("new campaigns: no changes: the code differs from Mech3.exe 1.2's", 0, NULL);
+    return;
+  }
+  if (!write_sites(&at, &value, &size, 1)) {
+    log_line("new campaigns: no changes: can't change the exe's page protection", 0, NULL);
+    return;
+  }
+  FlushInstructionCache(GetCurrentProcess(), NULL, 0);
+  log_line("new campaigns: the first mech's file is read before its loadout's name is asked for (the crash fix)", 0, NULL);
+}
+
 // ---- a voice that names a vehicle, a turret or an object as the player targets it (0x41d890), always on ----
 
 // The player's new target plays its mech's sound mech_<name>, and nothing for anything else. The call before that turns
@@ -1655,6 +1716,7 @@ static void apply(void) {
   apply_crit();
   apply_beam();
   apply_pitch();
+  apply_campaign();
   apply_voice();
 }
 
