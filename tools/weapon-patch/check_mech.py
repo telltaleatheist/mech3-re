@@ -193,6 +193,8 @@ class Mech(Check):
                     self.say('F3', key.line, where,  # rule:F3
                              f'{where}: the game never reads {name} ({spec["unread"]}).', severity='note')
                 continue
+            if 'patch' in spec:
+                continue  # weapon_tech's
             found = game_find(block, name)
             if found[0] is not key:
                 self.say('F4', key.line, where,  # rule:F4
@@ -216,7 +218,8 @@ class Mech(Check):
                 self.values(where, name, spec, values)
         here = {k.value for k, _ in pairs}
         for name, spec in table.items():
-            if name in here or name.startswith('_') or 'unread' in spec or 'beside' in spec:
+            if name in here or name.startswith('_') or 'unread' in spec or 'beside' in spec or \
+                    'patch' in spec:
                 continue
             found = game_find(block, name)
             if not found:
@@ -397,6 +400,7 @@ class Mech(Check):
                 self.say('M12', group[1].line, where,  # rule:M12
                          f'{where}: {name.value} is in group {g}, and the groups are 1 to 5, so the game puts it in '
                          f'{1 if g < 1 else 5}.', severity='warning')
+            self.weapon_tech(f'{where}: {name.value}', name.value.lower(), e)
             ammo = game_find(e, 'ammo')
             if not ammo or ammo[1] is None or ammo[1].kind != 'list':
                 continue
@@ -411,6 +415,29 @@ class Mech(Check):
                 self.say('M11', beside[0].line, where,  # rule:M11
                          f'{where}: {name.value}\'s extra is beside its ammo, not inside it, so the original game '
                          'loads none of it; this rebuild does. Move it inside ammo ( ).', severity='note')
+
+    def weapon_tech(self, where, name, e):
+        """The "tech" the weapon patch's stand-in reads (line_tech in proxy/iforce2_proxy.c): the line's own, the first."""
+        i = next((i for i, x in enumerate(e.value) if i >= 2 and x.kind == 'str' and x.value == 'tech'), None)
+        if i is None:
+            return
+        v = e.value[i + 1] if i + 1 < len(e.value) else None
+        if v is not None and v.kind == 'list':
+            v = v.value[0] if v.value else None
+        if v is None or v.kind != 'str' or v.value not in ('clan', 'sphere'):
+            self.say('M15', (v or e.value[i]).line, where,  # rule:M15
+                     f'{where}: tech is "clan" or "sphere", such as "tech", ["clan"] (small letters). Anything else gives '
+                     'the weapon the mech\'s own tech.', severity='warning')
+            return
+        bit = CLAN if v.value == 'clan' else SPHERE
+        if not self.weapons[name] & bit:
+            self.say('M16', v.line, where,  # rule:M16
+                     f'{where} isn\'t made in {"Clan" if bit == CLAN else "Inner Sphere"} tech, so it gets the mech\'s own '
+                     'tech.', severity='warning')
+            return
+        self.say('M17', v.line, where,  # rule:M17
+                 f'{where}: only a game with the weapon patch (1.10.0 or later) reads tech. Without it the weapon gets '
+                 'the mech\'s own tech.', severity='note')
 
     def check(self, root):
         if root.kind != 'list' or not root.value or root.value[0].kind != 'list':
@@ -1615,9 +1642,9 @@ def check_messages(files, dll, out, summary):
 def check(files, rows_text=None, dll=None):
     """files: {file name: text}; dll: Mech3Msg.dll's bytes, or None. Returns (problems, summary)."""
     out = []
-    weapons = {w.lower() for w in FIELDS['weapons']}
+    weapons = {w.lower(): tech for w, tech in zip(FIELDS['weapons'], FIELDS['techs'])}
     if rows_text is not None:
-        weapons |= {row['name'].lower() for row in check_rows(rows_text, out)}
+        weapons.update({row['name'].lower(): row['tech'] for row in check_rows(rows_text, out)})
     summary = {'mechs': 0, 'loadouts': 0, 'weapons': 0, 'models': 0, 'sets': 0, 'sounds': 0, 'groups': 0,
                'turrets': 0, 'targets': 0, 'vehicles': 0, 'orders': 0, 'settings': 0, 'scripts': 0, 'messages': 0}
     mechs, models = {}, {}

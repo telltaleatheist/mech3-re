@@ -11,7 +11,7 @@ SKIN_SLOTS: the settings line and the code it changes (test_skin_slots.py runs t
 critical-hit crash fix: CriticalPick's part loop run on
 made-up weapons, against the unpatched exe's. Then the vehicles' lasers, and a designator beam's whole start, frame and
 stop with sounds that play and sounds that can't. Then a new campaign's call (test_new_campaign.py runs the campaign
-with it). Then the target's voice: the player's new target set on every kind of
+with it). Then the loadout weapons' call (test_loadout_tech.py runs the mech reader with it). Then the target's voice: the player's new target set on every kind of
 entity (the exe's own vtables), what it plays and for which names, against the unpatched exe's.
 
     python tools/weapon-patch/test_proxy.py [--base OTHER.exe] [--breaks WORD]
@@ -90,6 +90,10 @@ class Proxied(t.Machine):
         self.voice_log, cut = None, self.log.rfind(VOICE_PREFIX)
         if cut >= 0 and self.log[cut - 2:cut] in (b'', b'\r\n'):
             self.voice_log, self.log = self.log[cut:].removesuffix(b'\r\n'), self.log[:cut]
+        # So is the loadout weapons' line, written just before it: check_loadout and unchanged() check it and its call.
+        self.loadout_log, cut = None, self.log.rfind(LOADOUT_PREFIX)
+        if cut >= 0 and self.log[cut - 2:cut] in (b'', b'\r\n'):
+            self.loadout_log, self.log = self.log[cut:].removesuffix(b'\r\n'), self.log[:cut]
         # So is the new campaigns' line, written just before it: check_campaign and unchanged() check it and its call.
         self.campaign_log, cut = None, self.log.rfind(CAMPAIGN_PREFIX)
         if cut >= 0 and self.log[cut - 2:cut] in (b'', b'\r\n'):
@@ -219,7 +223,7 @@ class Proxied(t.Machine):
         return [i + TEXT[0] for i, (x, y) in enumerate(zip(self.before, self.after())) if x != y
                 and i + TEXT[0] not in CRIT_REL and i + TEXT[0] not in BEAM_REL and i + TEXT[0] not in PITCH_REL
                 and i + TEXT[0] not in SKIN_REL and i + TEXT[0] not in VOICE_REL and i + TEXT[0] not in CAMPAIGN_REL
-                and i + TEXT[0] not in SLOT_REL]
+                and i + TEXT[0] not in LOADOUT_REL and i + TEXT[0] not in SLOT_REL]
 
     def skin_bytes(self):
         return {a: self.cpu.read(a, 1)[0] for a in sorted(SKIN_REL)}
@@ -266,6 +270,16 @@ class Proxied(t.Machine):
         same = self.cpu.read(CAMPAIGN_CALL + 1, 4) == old
         return 'off' if self.campaign_log == CAMPAIGN_OFF_LINE and same else repr((self.campaign_log, hex(rel & 0xffffffff)))
 
+    def loadout_state(self):
+        """The loadout weapons' line and call: 'on', 'off', or what they hold."""
+        got = self.cpu.read(LOADOUT_CALL, 6)
+        rel, = struct.unpack('<i', got[1:5])
+        if self.loadout_log == LOADOUT_ON_LINE and got[0] == 0xe8 and got[5] == 0x90 and \
+                self.dll_base <= LOADOUT_CALL + 5 + rel < self.dll_end:
+            return 'on'
+        same = got == self.before[LOADOUT_CALL - TEXT[0]:LOADOUT_CALL + 6 - TEXT[0]]
+        return 'off' if self.loadout_log == LOADOUT_OFF_LINE and same else repr((self.loadout_log, got.hex()))
+
     def text_perms(self):
         return {(s, e, p) for s, e, p in self.cpu.uc.mem_regions() if s < TEXT[0] + TEXT[1] and e >= TEXT[0]
                 and not (s == t.IMAGE_BASE and e < TEXT[0])}
@@ -274,13 +288,14 @@ class Proxied(t.Machine):
 def unchanged(m, what, want_log, turrets=False, crit=True):
     """No weapons added. turrets: the exe is one the stand-in knows, so the turret call is redirected all the same
     and the log has the turrets' line after the weapons'; else nothing changes and the log is one line. crit: the
-    critical-hit fix, the vehicles' lasers', the designator beams', the new campaigns' and the target voices are in all the
-    same; else each says no changes."""
+    critical-hit fix, the vehicles' lasers', the designator beams', the new campaigns', the loadout weapons' and the target voices are in
+    all the same; else each says no changes."""
     out = t.fails(f'{what}: DllMain', m.main_result, 1)
     out += t.fails(f'{what}: the critical-hit fix', m.crit_state(), 'on' if crit else 'off')
     out += t.fails(f"{what}: the vehicles' lasers' fix", m.beam_state(), 'on' if crit else 'off')
     out += t.fails(f"{what}: the designator beams' fix", m.pitch_state(), 'on' if crit else 'off')
     out += t.fails(f'{what}: the new campaigns', m.campaign_state(), 'on' if crit else 'off')
+    out += t.fails(f'{what}: the loadout weapons', m.loadout_state(), 'on' if crit else 'off')
     out += t.fails(f'{what}: the target voices', m.voice_state(), 'on' if crit else 'off')
     changed = [a for a in m.changed() if not (turrets and a in TURRET_REL)]
     if changed:
@@ -2106,6 +2121,30 @@ def check_campaign(base_bytes, dll):
     return out
 
 
+# ---- a loadout weapon's own tech (iforce2_proxy.c; README); test_loadout_tech.py runs the mech reader ----
+
+LOADOUT_CODE, LOADOUT_CALL = 0x46c90c, 0x46c970
+LOADOUT_REL = frozenset(range(LOADOUT_CALL, LOADOUT_CALL + 6))
+LOADOUT_PREFIX = pi.MARKER + b': loadout weapons: '
+LOADOUT_ON_LINE = LOADOUT_PREFIX + b'a line\'s own tech ("tech" "clan" or "sphere") is read'
+LOADOUT_OFF_LINE = LOADOUT_PREFIX + b"no changes: the code differs from Mech3.exe 1.2's"
+
+
+def check_loadout(base_bytes, dll):
+    m = Proxied(base_bytes, dll, [PPC])
+    out = t.fails('the loadout weapons', m.loadout_state(), 'on') + protections(m, 'the loadout weapons')
+    # A byte it relies on different: the code left alone, the rest as usual. 0x484946 and 0x48494f to 0x484952 are the
+    # weapon rows' own.
+    for site in (*range(LOADOUT_CODE, LOADOUT_CODE + 115), *range(0x484940, 0x484946), *range(0x484953, 0x48495f)):
+        def edit(cpu, site=site):
+            cpu.write(site, bytes([cpu.read(site, 1)[0] ^ 1]))
+        e = Proxied(base_bytes, dll, [PPC], edit=edit)
+        out += t.fails(f'loadout weapons site {site:#x} different', e.loadout_state(), 'off')
+        out += t.fails(f'site {site:#x} different: the target voices', e.voice_state(), 'on')
+        out += t.fails(f'site {site:#x} different: the new campaigns', e.campaign_state(), 'on')
+    return out
+
+
 # ---- the target's voice (iforce2_proxy.c, a voice that names a vehicle, a turret or an object; README) ----
 
 SET_TARGET, TARGET_CALL = 0x41d890, 0x41d906
@@ -2299,6 +2338,7 @@ def suite(base_bytes, dll):
     out += check_beam(base_bytes, dll)
     out += check_pitch(base_bytes, dll)
     out += check_campaign(base_bytes, dll)
+    out += check_loadout(base_bytes, dll)
     out += check_voice(base_bytes, dll)
     out += check_turrets(base_bytes, dll)
     out += check_ecm(base_bytes, dll)
@@ -2550,6 +2590,14 @@ BREAKS = COUNT_BREAKS + [
     ('CAMPAIGN: the functions it calls unchecked', 'i < CAMPAIGN_SITE_COUNT', 'i < 0'),
     ('CAMPAIGN: their last bytes unchecked', 'CAMPAIGN_SITES[i].bytes, CAMPAIGN_SITES[i].n)', 'CAMPAIGN_SITES[i].bytes, CAMPAIGN_SITES[i].n - 1)'),
     ('CAMPAIGN: the line lost', 'log_line("new campaigns: the first mech\'s file is read before its loadout\'s name is asked for (the crash fix)", 0, NULL);', ''),
+    ('LOADOUT left out', '  apply_loadout();\n', '\n'),
+    ('LOADOUT: the image unchecked', '!image_covers(LOADOUT_END) || ', ''),
+    ('LOADOUT: the code unchecked', ' || !bytes_are(LOADOUT_CODE, LOADOUT_OLD, LOADOUT_LEN)', ''),
+    ('LOADOUT: its last byte unchecked', 'LOADOUT_OLD, LOADOUT_LEN)', 'LOADOUT_OLD, LOADOUT_LEN - 1)'),
+    ('LOADOUT: the function it calls unchecked', 'i < LOADOUT_SITE_COUNT', 'i < 0'),
+    ('LOADOUT: its last bytes unchecked', 'LOADOUT_SITES[i].bytes, LOADOUT_SITES[i].n)', 'LOADOUT_SITES[i].bytes, LOADOUT_SITES[i].n - 1)'),
+    ('LOADOUT: the sixth byte left', 'value, size, 3)', 'value, size, 2)'),
+    ('LOADOUT: the line lost', 'log_line("loadout weapons: a line\'s own tech (\\"tech\\" \\"clan\\" or \\"sphere\\") is read", 0, NULL);', ''),
 ]
 
 

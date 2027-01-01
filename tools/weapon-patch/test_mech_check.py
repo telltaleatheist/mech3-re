@@ -163,6 +163,33 @@ def cases():
     case('an equipment tech', lambda t: at(t, 'configurations', 'MSG_A', 'equipment')[0].append('inner'),
          expect=[('M13', FILE, lambda t: line_of(t, '"inner"'), A),
                  ('M13', FILE, lambda t: line_of(t, '"ams"'), A)])
+    gear = lambda t: at(t, 'configurations', 'MSG_A', 'weapons')  # noqa: E731
+    weapon = lambda w, *rest: lambda t: gear(t).append([w, 'fp2', 'group', [1], *rest])  # noqa: E731
+    tech_line = lambda t, nth=1: line_of(t, '"tech"', nth) + 2  # noqa: E731
+    bare_line = lambda t: line_of(t, '"tech"') + 1  # noqa: E731
+    er = A + ': ERPPC'
+    case('a weapon tech', weapon('ERPPC', 'tech', ['sphere']), expect=[('M17', FILE, tech_line, er)])
+    case('a weapon tech as a bare word', lambda t: gear(t).append(['ERPPC', 'fp2', 'tech', 'clan', 'group', [1]]),
+         expect=[('M17', FILE, bare_line, er)])
+    case('a weapon tech in capitals', weapon('ERPPC', 'tech', ['Clan']), expect=[('M15', FILE, tech_line, er)])
+    case('a weapon tech that is a number', weapon('ERPPC', 'tech', [1]), expect=[('M15', FILE, tech_line, er)])
+    case('a weapon tech empty', weapon('ERPPC', 'tech', []), expect=[('M15', FILE, lambda t: line_of(t, '"tech"'), er)])
+    case('a weapon tech with nothing after it', weapon('ERPPC', 'tech'),
+         expect=[('M15', FILE, lambda t: line_of(t, '"tech"'), er)])
+    case('a weapon tech it isn\'t made in', lambda t: [weapon('AC20', 'tech', ['clan'])(t), weapon('UltraAC10', 'tech',
+                                                                                                 ['sphere'])(t)],
+         expect=[('M16', FILE, tech_line, A + ': AC20'), ('M16', FILE, lambda t: tech_line(t, 2), A + ': UltraAC10')])
+    case('a weapon tech twice', weapon('ERPPC', 'tech', ['clan'], 'tech', ['sphere']),
+         expect=[('F7', FILE, lambda t: line_of(t, '"tech"', 2), er), ('M17', FILE, tech_line, er)])
+    case('a new weapon\'s tech', lambda t: [weapon('Laser_X', 'tech', ['sphere'])(t), weapon('Laser_X', 'tech', ['clan'])(t)],
+         rows='Laser_X 3 sphere no 0x2ee\n',
+         expect=[('M17', FILE, tech_line, A + ': Laser_X'), ('M16', FILE, lambda t: tech_line(t, 2), A + ': Laser_X')])
+    case('a weapon tech inside its ammo', lambda t: gear(t)[0][5].extend(['tech', ['clan']]),
+         expect=[('F3', FILE, lambda t: line_of(t, '"tech"'), 'madcat: MSG_A: AC20 ammo')])
+    case('a weapon tech inside its ammo and its own after', lambda t: gear(t).append(
+        ['LRM5', 'fp2', 'group', [1], 'ammo', [24, 'tech', ['clan']], 'tech', ['clan']]),
+         expect=[('M17', FILE, lambda t: tech_line(t, 2), A + ': LRM5'),
+                 ('F3', FILE, lambda t: line_of(t, '"tech"'), 'madcat: MSG_A: LRM5 ammo')])
     case('recoil_slide as text', lambda t: at(t, 'recoil_slide').__setitem__(0, '1.5.0'),
          expect=[('M14', FILE, lambda t: line_of(t, '"1.5.0"'), 'madcat')])
     case('other numbers as text', lambda t: at(t, 'max_turn_rate').__setitem__(0, '1.5'),
@@ -800,7 +827,7 @@ def against_sources():
         for ctx in REFERENCE_PATHS[path]:
             reference.add((ctx, key))
     table = {(ctx, key) for ctx, keys in fields['contexts'].items() for key, spec in keys.items()
-             if not key.startswith('_') and not spec.get('unread', '').startswith('stock') and 'beside' not in spec}
+             if not key.startswith('_') and not spec.get('unread', '').startswith('stock') and 'beside' not in spec and 'patch' not in spec}
     table |= {(ctx, 'hud') for ctx in ['top']}  # read for whether it is there
     table |= {('=' + kind, name) for kind, names in fields['names'].items() for name in names}
     for ctx, key in sorted(table - reference):
@@ -839,6 +866,9 @@ def against_sources():
     weapons = re.findall(r'"(\w+)"', names[names.index('kWeapons[38]'):names.index('};', names.index('kWeapons[38]'))])
     if weapons[:37] != fields['weapons']:
         bad.append(f'the table\'s weapons are not the game\'s 37: {weapons[:37]}')
+    techs = re.search(r'kTech\[38\] = \{([\d,\s]+)\}', names[names.index('bool weapon_has_tech('):])
+    if [int(x) for x in re.findall(r'\d+', techs.group(1))][:37] != fields['techs']:
+        bad.append(f'the table\'s weapon techs are not the game\'s: {techs.group(1)}')
     m = load_python(PY)
     init = (SRC / 'gamez/zsound/zsnd_init.cpp').read_text()
     syntax2 = init[init.index('int32_t read_syntax2('):init.index('int32_t open_device(')]

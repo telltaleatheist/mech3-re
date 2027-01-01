@@ -2135,6 +2135,14 @@ From the mech definitions (mechdef-head.md).
   "Failed to create player[ notmech ]". Only the first pilot loaded after the
   game starts is hit. (Seen by running the original's code; the weapon patch
   fixes it from 1.9.1.)
+- **Clan and Inner Sphere versions of a weapon hit the same.** Tech changes only
+  its tons and slots: a Clan ER PPC weighs 6 tons and takes 2 slots, an Inner
+  Sphere one 7 and 3, with the same damage, range and heat.
+- **A Clan-only weapon is free on an Inner Sphere mech.** Put an Ultra AC/10 in
+  an Annihilator's file and it counts as 0 tons and 0 slots, because the game
+  gives each weapon its mech's tech and there is no Inner Sphere weight for it.
+  (Seen by running the original's code; from 1.10.0 the weapon patch lets the
+  line say `"tech" ("clan")`.)
 - **Saved loadouts are tamper-checked.** The mech lab's loadouts go to
   `configs\<mech>.mw3`, with a CRC-32 checksum. Edit one by hand and the game
   silently drops it at load. The game also re-checks weight (0.24 t of

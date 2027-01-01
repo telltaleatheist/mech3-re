@@ -3,14 +3,14 @@
 // decimal FLYOUT_HEALTH as a decimal, keeps a shooter's shots off its own shootable ones, and gives the AI, Instant
 // Action and the lobby more than 8 skins, and has a skin take critical slots in the mech lab (all five in
 // weapon-patch-settings.txt), and fixes the crash on a critical hit after an arm with hand weapons is lost, the one
-// when a vehicle fires a laser, the one when a designator beam's sound can't play and a new campaign without a mech, and
-// plays a sound that names a targeted vehicle, turret or object, leaving Mech3.exe untouched on disk. Its exports
-// forward to the renamed original (iforce2_proxy.def). See ../README.md.
+// when a vehicle fires a laser, the one when a designator beam's sound can't play and a new campaign without a mech,
+// reads a loadout weapon's own tech in a mech's file, and plays a sound that names a targeted vehicle, turret or object,
+// leaving Mech3.exe untouched on disk. Its exports forward to the renamed original (iforce2_proxy.def). See ../README.md.
 //
 // It runs before the game's entry point. Whatever goes wrong, it changes nothing, writes why to
 // weapon-patch.log beside it (a line each for the weapons, the turrets, ECM, FLYOUT_HEALTH, FLYOUT_IGNORE_OWN,
-// MORE_SKINS, SKIN_SLOTS, critical hits, vehicles' lasers, designator beams, new campaigns and target voices), and lets
-// the game run as it is: it never fails the load.
+// MORE_SKINS, SKIN_SLOTS, critical hits, vehicles' lasers, designator beams, new campaigns, loadout weapons and target
+// voices), and lets the game run as it is: it never fails the load.
 #include <windows.h>
 
 #define IMAGE 0x400000u
@@ -1572,6 +1572,93 @@ static void apply_campaign(void) {
   log_line("new campaigns: the first mech's file is read before its loadout's name is asked for (the crash fix)", 0, NULL);
 }
 
+// ---- a loadout weapon's own tech: the mech reader's weapons (0x46c6bc), always on ----
+
+// Each weapon of a loadout is made an item whose tech (+0x18) is the mech's. A line with "tech" ( "clan" ) or ( "sphere" )
+// beside its group gets that one, if the weapon is made in it; any other keeps the mech's (docs/mechdef-configs.md).
+#define LOADOUT_CODE 0x46c90cu   // the line's group, then the item made
+#define LOADOUT_LEN 115u
+#define LOADOUT_SITE 0x46c970u   // mov dword [eax],0x5c0fc0: EAX the item, [esp+0x1c] the line
+#define WEAPON_HAS_TECH 0x484940u  // fastcall (weapon, tech): al; its count and table are the rows' to change
+#define LOADOUT_END 0x48495fu    // past the last byte it checks
+#define READ_STRING 3u
+#define READ_LIST 4u             // [+4]: 8-byte items from 1 on, the first's +4 their count and one
+
+static const BYTE LOADOUT_OLD[LOADOUT_LEN] = {
+    0x51, 0x8b, 0x4c, 0x24, 0x20, 0xba, 0xa4, 0x4c, 0x5e, 0x00, 0x89, 0x7c, 0x24, 0x38, 0xe8, 0xc1,
+    0xa1, 0x0e, 0x00, 0x8b, 0x44, 0x24, 0x34, 0x48, 0x83, 0xf8, 0x04, 0x89, 0x44, 0x24, 0x34, 0x7e,
+    0x0a, 0xc7, 0x44, 0x24, 0x34, 0x04, 0x00, 0x00, 0x00, 0xeb, 0x08, 0x3b, 0xc7, 0x7d, 0x04, 0x89,
+    0x7c, 0x24, 0x34, 0x6a, 0x1c, 0xe8, 0xe0, 0xf3, 0x13, 0x00, 0x83, 0xc4, 0x04, 0x3b, 0xc7, 0x74,
+    0x2b, 0x8b, 0x54, 0x24, 0x24, 0x8b, 0x4c, 0x24, 0x54, 0x89, 0x78, 0x08, 0xc7, 0x40, 0x04, 0x01,
+    0x00, 0x00, 0x00, 0xc7, 0x40, 0x0c, 0xff, 0xff, 0xff, 0xff, 0xc6, 0x40, 0x10, 0x00, 0x89, 0x50,
+    0x14, 0x89, 0x48, 0x18, 0xc7, 0x00, 0xc0, 0x0f, 0x5c, 0x00, 0x8b, 0xf8, 0x8b, 0x54, 0x24, 0x34,
+    0x89, 0x5f, 0x0c};
+
+static const struct { DWORD at, n; BYTE bytes[12]; } LOADOUT_SITES[] = {
+    {WEAPON_HAS_TECH, 6, {0x85, 0xc9, 0x7c, 0x18, 0x83, 0xf9}},
+    {WEAPON_HAS_TECH + 7, 8, {0x7d, 0x13, 0x8d, 0x04, 0x49, 0x8b, 0x04, 0xc5}},
+    {WEAPON_HAS_TECH + 19, 12, {0x23, 0xc2, 0xf7, 0xd8, 0x1b, 0xc0, 0xf7, 0xd8, 0xc3, 0x32, 0xc0, 0xc3}},
+};
+#define LOADOUT_SITE_COUNT (sizeof LOADOUT_SITES / sizeof LOADOUT_SITES[0])
+
+typedef BYTE(__fastcall* HasTechFn)(DWORD weapon, DWORD tech);
+
+__attribute__((used)) static void __fastcall line_tech(const DWORD* line, DWORD* item) __asm__("line_tech");
+__attribute__((used)) static void __fastcall line_tech(const DWORD* line, DWORD* item) {
+  const DWORD *list = (const DWORD*)(ULONG_PTR)line[1], *v;
+  DWORD i, tech;
+  if (line[0] != READ_LIST || !list) return;
+  for (i = 3; i + 1 < list[1]; i++) {  // after the weapon's name and its firepoint
+    if (list[2 * i] != READ_STRING || !list[2 * i + 1] || !same((const char*)(ULONG_PTR)list[2 * i + 1], "tech")) continue;
+    v = list + 2 * (i + 1);
+    if (v[0] == READ_LIST) {
+      v = (const DWORD*)(ULONG_PTR)v[1];
+      if (!v || v[1] < 2) return;
+      v += 2;
+    }
+    if (v[0] != READ_STRING || !v[1]) return;
+    tech = same((const char*)(ULONG_PTR)v[1], "clan") ? 1 : same((const char*)(ULONG_PTR)v[1], "sphere") ? 2 : 0;
+    if (tech && ((HasTechFn)WEAPON_HAS_TECH)(item[5], tech)) item[6] = tech;
+    return;
+  }
+}
+
+// In the vtable's place: writes it, then the line's tech. The code after it sets ECX and EDX itself.
+__attribute__((naked)) static void loadout_item(void) {
+  __asm__(
+      "movl $0x5c0fc0, (%eax)\n\t"
+      "pushl %eax\n\t"
+      "movl %eax, %edx\n\t"
+      "movl 0x24(%esp), %ecx\n\t"
+      "call line_tech\n\t"
+      "popl %eax\n\t"
+      "ret");
+}
+
+static int loadout_sites(void) {
+  DWORD i;
+  if (!image_covers(LOADOUT_END) || !bytes_are(LOADOUT_CODE, LOADOUT_OLD, LOADOUT_LEN)) return 0;
+  for (i = 0; i < LOADOUT_SITE_COUNT; i++)
+    if (!bytes_are(LOADOUT_SITES[i].at, LOADOUT_SITES[i].bytes, LOADOUT_SITES[i].n)) return 0;
+  return 1;
+}
+
+static void apply_loadout(void) {
+  const DWORD rel = (DWORD)(ULONG_PTR)loadout_item - (LOADOUT_SITE + 5);
+  const DWORD at[3] = {LOADOUT_SITE, LOADOUT_SITE + 1, LOADOUT_SITE + 5}, value[3] = {0xe8, rel, 0x90};
+  const BYTE size[3] = {1, 4, 1};
+  if (!loadout_sites()) {
+    log_line("loadout weapons: no changes: the code differs from Mech3.exe 1.2's", 0, NULL);
+    return;
+  }
+  if (!write_sites(at, value, size, 3)) {
+    log_line("loadout weapons: no changes: can't change the exe's page protection", 0, NULL);
+    return;
+  }
+  FlushInstructionCache(GetCurrentProcess(), NULL, 0);
+  log_line("loadout weapons: a line's own tech (\"tech\" \"clan\" or \"sphere\") is read", 0, NULL);
+}
+
 // ---- a voice that names a vehicle, a turret or an object as the player targets it (0x41d890), always on ----
 
 // The player's new target plays its mech's sound mech_<name>, and nothing for anything else. The call before that turns
@@ -1717,6 +1804,7 @@ static void apply(void) {
   apply_beam();
   apply_pitch();
   apply_campaign();
+  apply_loadout();
   apply_voice();
 }
 

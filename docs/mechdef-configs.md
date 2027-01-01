@@ -288,6 +288,15 @@ done_loaded:
 dfn->loaded = 1; return true                              // +0x4
 ```
 
+**The weapon patch's `"tech"`** (`tools/weapon-patch/README.md`, A mech with the other side's weapons): its stand-in
+replaces the vtable store at 0x46c970 with a call that also writes the item's tech (+0x18) from a `"tech" ("clan")` or
+`("sphere")` in `E`, if 0x484940 says the weapon comes in it. The original looks up only `ammo` and `group` in `E`, so it reads
+past one. What goes by the item's tech: tons (0x4730e0) and slots (0x4731b0), the lab's list and match (0x44ece0), saves,
+the multiplayer pack, the store and salvage (0x472da0). The mission's weapon is made from the item's index alone
+(0x4b2530), so damage, range and heat don't. A weapon with no column for its item's tech counts 0 tons and 0 slots, which is
+what the original gives a Clan-only weapon on an Inner Sphere mech. The patch's equipment test also ran the sticky third
+word above: `("case" "rarm" "clan")` is read, and kept for the lines after it until one names another.
+
 `s.*` are the head's stack slots. The whole block runs once per `MechDfn`;
 the reader returns early when +0x4 is already set (0x46ba76).
 

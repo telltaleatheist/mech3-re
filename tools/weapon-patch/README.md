@@ -32,6 +32,7 @@ Made with AI assistance, by Claude.
 | The crash when a vehicle armed with a laser (a mod's `vehicle.zrd`) fires | fixed | as in the original |
 | The crash when a TAG-type weapon (`DESIGNATE`) fires and its sound can't play | fixed | as in the original |
 | Mission 1 without a mech when the Bushwacker has 16 or more skins ("Failed to create player") | fixed | as in the original |
+| A weapon line's own tech in a mech's file (`"tech", ["clan"]`) | read | every weapon gets the mech's, as the original |
 
 Use the stand-in unless you have a reason not to. Use the patched copy if your antivirus objects, or you want one file
 you can start beside the original.
@@ -54,8 +55,8 @@ start: restore it (below) or take it out of quarantine.
 
 **If the game says `IFORCE2o.dll` was not found,** the stand-in is in the game folder without the original beside it. Put the original `IFORCE2.dll` back, 61,440 bytes, then run `install.cmd`.
 
-To change your rows, edit `weapon-rows.txt` in the game folder with any text editor. Each time the game starts, the stand-in writes twelve lines to `weapon-patch.log` beside it: how many weapons it added or why it added none, such as
-`weapon-rows.txt line 3: family is not 0..14`, then whether it reads the turrets' `PITCH`, then whether `ECM_HIDE` is on, then whether `FLYOUT_HEALTH_DECIMALS` is, then whether `FLYOUT_IGNORE_OWN` is, then whether `MORE_SKINS` is, then whether `SKIN_SLOTS` is, then whether the critical-hit crash fix is in, then whether the one for vehicles' lasers is, then whether the one for TAG-type weapons is, then whether the one for new campaigns is, then whether the target voices are.
+To change your rows, edit `weapon-rows.txt` in the game folder with any text editor. Each time the game starts, the stand-in writes thirteen lines to `weapon-patch.log` beside it: how many weapons it added or why it added none, such as
+`weapon-rows.txt line 3: family is not 0..14`, then whether it reads the turrets' `PITCH`, then whether `ECM_HIDE` is on, then whether `FLYOUT_HEALTH_DECIMALS` is, then whether `FLYOUT_IGNORE_OWN` is, then whether `MORE_SKINS` is, then whether `SKIN_SLOTS` is, then whether the critical-hit crash fix is in, then whether the one for vehicles' lasers is, then whether the one for TAG-type weapons is, then whether the one for new campaigns is, then whether a weapon line's own tech is read, then whether the target voices are.
 
 **A line in `weapon-patch-settings.txt` it doesn't know** (a setting from a newer version, or a misspelled one; the
 names are in capitals) is skipped, and the log says so before the `ECM_HIDE` line, with its line number:
@@ -422,6 +423,45 @@ stand-in sends the first call for the text (0x4346b0) through a few instructions
 before it. The same read happened a moment later anyway. As with the other fixes, it does so on any exe at 0x400000 whose
 bytes there, and in the two functions it calls, are as 1.2 has them; otherwise its log says so and the code is as in the
 original. The patched copy doesn't have it.
+
+### A mech with the other side's weapons (always on)
+
+In the original, every weapon in a mech's file (`dfn_<mech>.zrd`) gets the mech's own tech, so an Inner Sphere mech's
+loadout can't start with Clan weapons, or the other way round. From v1.10.0 a weapon's line can name its tech, beside its
+`group`. In the JSON `unzbd` writes:
+
+    ["ERLaser_Large", "firepoint03", "group", [1], "tech", ["clan"]],
+    ["GaussRifle", "firepoint05", "group", [2], "tech", ["clan"], "ammo", [16, "part", ["rtorso"]]]
+
+An Annihilator's four Clan UltraAC10s:
+
+    "weapons", [
+      ["UltraAC10", "firepoint01", "group", [1], "tech", ["clan"], "ammo", [20, "part", ["rtorso"]]],
+      ["UltraAC10", "firepoint03", "group", [1], "tech", ["clan"], "ammo", [20, "part", ["ltorso"]]],
+      ["UltraAC10", "firepoint07", "group", [1], "tech", ["clan"], "ammo", [20, "part", ["rtorso"]]],
+      ["UltraAC10", "firepoint08", "group", [1], "tech", ["clan"], "ammo", [20, "part", ["ltorso"]]]
+    ]
+
+- **The word is `clan` or `sphere`,** in small letters. A line without `tech` is read as before.
+- **Anything else, or a tech the weapon isn't made in, gives the mech's own tech.** Only Clan: the ER small and medium
+  lasers, LB 2-X, 5-X and 20-X, Ultra AC/2, 10 and 20, Streak SRM 4 and 6. Only Inner Sphere: AC/2 to 20 and the standard
+  lasers. The rest come in both, except TAG, which takes neither word.
+- **Tech changes a weapon's tons and critical slots, and nothing else.** Damage, range and heat belong to the weapon's name:
+  a Clan ER PPC weighs 6 tons and takes 2 slots, an Inner Sphere one 7 and 3, and both hit the same.
+- **A Clan-only weapon on an Inner Sphere mech needs the line.** Without it, the original gives the weapon a tech it has no
+  weight for, and it counts as 0 tons and 0 slots. The same goes for an Inner Sphere-only weapon on a Clan mech.
+- The mech lab lists such a weapon with "(CLAN)", takes it off and puts it in the store as Clan, and saves it so. Salvage
+  keeps it too. Keep the loadout within the mech's tonnage and slots, as for any other: the game doesn't check a mech's file for it as it reads it.
+- **Equipment needs no patch.** The original reads a third word there: `["case", "rtorso", "clan"]`. The equipment lines
+  after it in that loadout keep that tech until one names another, so give the next one its own word.
+- Without the stand-in, the game reads past `tech` and gives the weapon the mech's own. In multiplayer every player needs
+  the same files and the patch.
+
+How: the mech's reader makes an item of each weapon line and writes the mech's tech into it (0x46c96d). The stand-in
+replaces the 6 bytes after that (0x46c970, where the item's class is set) with a call to its own code, which does the same and
+then looks along the line for `tech`. It asks the game whether the weapon comes in it (0x484940), so weapons added with
+`weapon-rows.txt` count by their row. As with the other fixes, it does so on any exe at 0x400000 whose bytes there are as
+1.2 has them; otherwise its log says so and the code is as in the original. The patched copy doesn't have it.
 
 ### Building it yourself
 
@@ -832,7 +872,7 @@ list, a field the game never reads or finds first inside an earlier block) and c
 - each loadout's armor adds up to what its tonnage gives (16 points a ton, ferro-fibrous 19.2 for Clan mechs and 17.92 for
   Inner Sphere ones; the game only logs a mismatch, as with the Elemental's own file);
 - weapons the game knows (its 37 and your rows', capitals don't count), at most 16, each on a firepoint the `firepoints`
-  block has, in groups 1 to 5, with `extra` inside `ammo` (the Sunder's own file has one beside it, which only this rebuild
+  block has, in groups 1 to 5, with a `tech` (the weapon patch's) the weapon is made in, and with `extra` inside `ammo` (the Sunder's own file has one beside it, which only this rebuild
   loads);
 - part names (`firepoints`, `ammo`, `equipment`), equipment names (exact, capitals too), `endosteel`, and the camera
   views, canned effects and gaits the game looks up.
@@ -1142,6 +1182,15 @@ As of 2026-11-05:
   loadout's parts with 8 skins and 8 or 9 loadouts. Other missions start as before. Any byte of the code it replaces, or of
   those sampled in the two functions it calls, that differs leaves the code as in the original, with the other fixes still
   in. 14 deliberate breaks were all caught. Not yet run on a real game.
+- **A weapon line's own tech (2027-01-01), in the emulator with the built DLL:** the six bytes at 0x46c970 change, nothing
+  else in the exe does, and the code pages go back to read-and-execute. The game's own mech reader gives the same as the
+  unpatched exe for all 19 of its mech files, and for 10 made-up loadouts (an Orion with Clan weapons, an Annihilator with
+  four Clan UltraAC10s, a Mad Cat with Inner Sphere ones, wrong words, added weapons) each line's tech and no other
+  difference. The tons and slots, the loadout's weapon tons, what the lab takes for the same item, and a save and reload
+  follow the line's tech, in the game's own code; the unpatched exe reads the same files as if `tech` weren't there
+  (`test_loadout_tech.py`; the weapons' tons and slots are put in from `weapons.zrd`). Any byte it relies on that differs
+  leaves the code as in the original. 24 deliberate breaks were all caught. The equipment lines' third word was run too, by
+  the unpatched exe. Not run: the lab's screens, a mission and salvage with such a mech. Not yet run on a real game.
 - **SKIN_SLOTS (2026-12-31), in the emulator with the built DLL:** the exe's own mech lab is built whole from
   `dlgMechLabII.zrd`, its pictures, sounds, tonnage and campaign store made up, its slots really counted. With a skin that
   costs nothing, the same random presses give the same screens with the stand-in and without. With every mech wearing
@@ -1207,6 +1256,7 @@ As of 2026-11-05:
     python tools/weapon-patch/test_proxy.py
     python tools/weapon-patch/test_skin_slots.py
     python tools/weapon-patch/test_new_campaign.py
+    python tools/weapon-patch/test_loadout_tech.py
     python tools/weapon-patch/test_new_weapon.py
     python tools/weapon-patch/test_weapon_check.py
     python tools/weapon-patch/test_gamez_check.py
@@ -1233,6 +1283,7 @@ As of 2026-11-05:
 `test_skin_slots.py` runs the mech lab with `SKIN_SLOTS` on; it also needs the rebuild's probe library in `build/` and the exe's
 disassembly, as `tests/differential/test_lab_screen.py` does.
 `test_new_campaign.py` runs a new campaign with a made-up Bushwacker file; it needs the probe library and mingw.
+`test_loadout_tech.py` runs the mech reader on made-up loadouts with `tech` in them; it needs the same.
 
 `test_weapon_check.py` needs Node and no game files: it runs `check_weapons.py` and the page's `web/weapon-check.js` on the same
 made-up files, wants the same output from both, and switches off each of their checks in turn to show the cases catch it. It

@@ -17,7 +17,7 @@
   // A block's keys: v the values' kinds (min of them needed, the rest optional), is the only value the game takes,
   // block a nested block, records a block of NAME ( ... ) records, entries a list of entries, beside a key the game
   // reads only inside that block, unread a key the game never reads ("stock" ones are the game's own files': nothing
-  // said), text_read a number written as text that this rebuild reads (FIX (bug)). _lead: the values a block
+  // said), patch a key only the weapon patch reads, text_read a number written as text that this rebuild reads (FIX (bug)). _lead: the values a block
   // starts with, before its keys.
   var FIELDS = /*FIELDS*/{
     "parts": ["hip", "torso", "larm", "rarm", "lhand", "rhand", "lthigh", "rthigh", "lleg", "rleg", "lcalf", "rcalf",
@@ -29,6 +29,8 @@
                 "LRM5", "LRM10", "LRM15", "LRM20", "MGUN", "NARC", "PulseLaser_Small", "PulseLaser_Medium",
                 "PulseLaser_Large", "SRM2", "SRM4", "SRM6", "StreakSRM2", "StreakSRM4", "StreakSRM6", "TAG",
                 "UltraAC2", "UltraAC5", "UltraAC10", "UltraAC20"],
+    "techs": [2, 2, 2, 2, 1, 1, 3, 3, 3, 3, 2, 2, 2, 1, 1, 3, 1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 1, 1, 0, 1, 3,
+              1, 1],
     "mechs": {"annihilator": "sphere", "avatar": "sphere", "blackhawk": "clan", "bushwacker": "sphere",
               "cauldron": "clan", "champion": "sphere", "daishi": "clan", "elemental": "clan", "firefly": "sphere",
               "madcat": "clan", "orion": "sphere", "owens": "sphere", "puma": "clan", "shadowcat": "clan",
@@ -113,6 +115,7 @@
       "weapon": {
         "_lead": ["wep", "fp"],
         "group": {"v": ["i"]},
+        "tech": {"patch": "the weapon patch's stand-in, from 1.10.0"},
         "ammo": {"block": "ammo"},
         "extra": {"beside": "ammo"}
       },
@@ -569,6 +572,7 @@
         }
         return;
       }
+      if (own(spec, 'patch')) return;  // weaponTech's
       var found = gameFind(block, name);
       if (found[0] !== key) {
         self.say('F4', key.line, where,  // rule:F4
@@ -595,7 +599,7 @@
     pairs.forEach(function (p) { here[p[0].value] = true; });
     Object.keys(table).forEach(function (name) {
       var spec = table[name];
-      if (own(here, name) || name[0] === '_' || own(spec, 'unread') || own(spec, 'beside')) return;
+      if (own(here, name) || name[0] === '_' || own(spec, 'unread') || own(spec, 'beside') || own(spec, 'patch')) return;
       var found = gameFind(block, name);
       if (!found) return;
       var outer = null;
@@ -789,6 +793,7 @@
           where + ': ' + name.value + ' is in group ' + g + ', and the groups are 1 to 5, so the game puts it in ' +
           (g < 1 ? 1 : 5) + '.', 'warning');
       }
+      self.weaponTech(where + ': ' + name.value, name.value.toLowerCase(), e);
       var ammo = gameFind(e, 'ammo');
       if (!isList(ammo)) return;
       if (!ammo[1].value.length) {
@@ -805,6 +810,31 @@
           'loads none of it; this rebuild does. Move it inside ammo ( ).', 'note');
       }
     });
+  };
+
+  // The "tech" the weapon patch's stand-in reads (line_tech in proxy/iforce2_proxy.c): the line's own, the first.
+  Mech.prototype.weaponTech = function (where, name, e) {
+    var i = 2, items = e.value;
+    while (i < items.length && !(items[i].kind === 'str' && items[i].value === 'tech')) i++;
+    if (i >= items.length) return;
+    var v = items[i + 1];
+    if (v && v.kind === 'list') v = v.value[0];
+    if (!v || v.kind !== 'str' || (v.value !== 'clan' && v.value !== 'sphere')) {
+      this.say('M15', (v || items[i]).line, where,  // rule:M15
+        where + ': tech is "clan" or "sphere", such as "tech", ["clan"] (small letters). Anything else gives the ' +
+        'weapon the mech\'s own tech.', 'warning');
+      return;
+    }
+    var made = this.weapons[name], bit = v.value === 'clan' ? CLAN : SPHERE;
+    if (!(made & bit)) {
+      this.say('M16', v.line, where,  // rule:M16
+        where + ' isn\'t made in ' + (bit === CLAN ? 'Clan' : 'Inner Sphere') + ' tech, so it gets the mech\'s own ' +
+        'tech.', 'warning');
+      return;
+    }
+    this.say('M17', v.line, where,  // rule:M17
+      where + ': only a game with the weapon patch (1.10.0 or later) reads tech. Without it the weapon gets the ' +
+      'mech\'s own tech.', 'note');
   };
 
   Mech.prototype.check = function (rootNode) {
@@ -2087,9 +2117,9 @@
 
   function check(files, rowsText, dll) {  // files: {file name: text}; dll: Mech3Msg.dll's bytes, or null
     var out = [], weapons = Object.create(null);
-    FIELDS.weapons.forEach(function (w) { weapons[w.toLowerCase()] = true; });
+    FIELDS.weapons.forEach(function (w, i) { weapons[w.toLowerCase()] = FIELDS.techs[i]; });
     if (rowsText !== null && rowsText !== undefined) {
-      W.checkRows(rowsText, out).forEach(function (row) { weapons[row.name.toLowerCase()] = true; });
+      W.checkRows(rowsText, out).forEach(function (row) { weapons[row.name.toLowerCase()] = row.tech; });
     }
     var summary = { mechs: 0, loadouts: 0, weapons: 0, models: 0, sets: 0, sounds: 0, groups: 0, turrets: 0,
       targets: 0, vehicles: 0, orders: 0, settings: 0, scripts: 0, messages: 0 };
