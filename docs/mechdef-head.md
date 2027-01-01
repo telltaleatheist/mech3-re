@@ -373,7 +373,8 @@ original, since Load reads the handle sequentially from the entry's start;
 
 A normal zArchive (`zutl_zar.h`): entries back to back, then the 0x94-byte
 table, `u32 1`, `u32 count`. Entry 0 `version` = u32 15. Entries 1.. are
-configs, little-endian, no padding:
+configs, little-endian, no padding (`tools/weapon-patch/read_pilot.py` and the
+weapons page show them as JSON):
 
 ```
 u32 len; char name[len]            // e.g. 18 "MSG_CONFIG_PRIMARY", or the player's name

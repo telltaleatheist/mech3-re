@@ -221,11 +221,15 @@
       <a href="https://github.com/TerranMechworks/mech3ax">mech3ax</a>'s own code (European Union Public Licence 1.2).
       The details, with the game's addresses, are in <code>docs/mechlib.md</code>.</p>
   </details>
-  <h2 class="display" id="pilots">Look inside a pilot file (pilots\&lt;name&gt;.mw3)</h2>
+  <h2 class="display" id="pilots">Look inside a pilot or a saved loadout (pilots\&lt;name&gt;.mw3, configs\&lt;mech&gt;.mw3)</h2>
   <p>Drop in a pilot from the game's <code>pilots</code> folder and read it as JSON: training, multiplayer and Instant
     Action, then every saved campaign game with the player's mech and its loadout, the mechs, weapons and parts in the
     store, the salvage and the lancemates. Names stand beside the game's numbers. If the mod adds weapons, add its
-    <code>weapon-rows.txt</code> and they get their names too. This tool only reads: it doesn't change a pilot or write one.</p>
+    <code>weapon-rows.txt</code> and they get their names too. This tool only reads: it doesn't change a file or write one.</p>
+  <p>The same box takes the loadouts saved in the mech lab. They're in the game's <code>configs</code> folder, one file for
+    each mech (<code>configs\bushwacker.mw3</code>), and the game writes them as it closes. You see every loadout's engine,
+    armor, heat sinks, weapons and equipment, and the tech of each: Clan or Inner Sphere. A single loadout exported from the
+    mech lab with Ctrl+X (a <code>.m3c</code> file) works too.</p>
   <div id="pilot-read"><p>This tool needs JavaScript.</p></div>
   <details class="ge-how">
     <summary>What's in the file, and what isn't</summary>
@@ -237,6 +241,14 @@
       each time. The numbers in <code>unknown</code> are ones whose use isn't known, or is only inside the game. A
       <code>firepoint_number</code> is the weapon's place in the list of firepoints in the mech's <code>dfn</code> file;
       on a weapon that lies in a store it means nothing.</p>
+    <p>A <code>configs</code> file with no loadouts in it is normal: it means none were saved for that mech. Each loadout
+      carries a checksum, and the original game leaves out a saved loadout whose checksum doesn't fit. So editing one by hand
+      doesn't work by itself; <code>checksum_right</code> says whether it fits.</p>
+    <p><strong>Clan equipment on an Inner Sphere mech, or the other way around, in a <code>dfn</code> file.</strong> This is
+      from the game's code; it hasn't been tried in the game. In a loadout, an equipment line can take a third word,
+      <code>"clan"</code> or <code>"sphere"</code>, after the part: <code>("dsink" "rarm" "clan")</code>. That tech then stays
+      on for the equipment lines after it, until another line changes it. Weapons have no such word: they always get the
+      mech's own tech, and which tech a mech has is built into the game, not set in its <code>dfn</code>.</p>
   </details>
   <h2 class="display" id="mechs">Mechs, sounds and missions (dfn, sounds.zrd, mechlib, targets, aiv, detail, interp, aiTurrets)</h2>
   <p>Give it a mech's <code>dfn_&lt;mech&gt;.zrd.json</code> from <code>reader.zbd</code> and its models from

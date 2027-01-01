@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""The pilot reader: read_pilot.py and the page's web/pilot-read.js on the same made-up pilot files.
+"""The pilot and loadout reader: read_pilot.py and the page's web/pilot-read.js on the same made-up files.
 
   1. made-up pilots this test writes itself (its own writer of docs/pilot.md's layout): every record, every kind of item,
      loadouts, saved campaign games with lancemates, a mod's weapon numbers, no mech, numbers out of range, an old
-     save's tail. Both readers must give exactly what was written;
-  2. files that aren't pilots, and a pilot cut short at every byte or with a count too large: refused, both in the same words;
+     save's tail. And saved loadouts (configs/<mech>.mw3) and exported ones (.m3c), with checksums right, wrong and made as
+     for the game's own loadouts; the right ones were worked out by the original's code (0x004255b0) in the emulator. Both
+     readers must give exactly what was written;
+  2. files that are none of these, and each kind cut short at every byte or with a count too large: refused, both in the same words;
   3. the names and their order against the game's tables (src/mech3/mech_names.cpp);
   4. the page in a headless Chrome: the pilot dropped on it, the JSON shown and downloaded, weapon-rows.txt dropped after
-     it, and a saved mission refused in words.
+     it, a mech's saved loadouts on the same box, and a saved mission refused in words.
 
 Then the readers are broken in turn at places the cases should notice, and each break must be caught.
 
-    python3 tools/weapon-patch/test_pilot_read.py [PILOT.mw3 ...] [--chrome PROGRAM] [--no-breaks]
+    python3 tools/weapon-patch/test_pilot_read.py [FILE ...] [--chrome PROGRAM] [--no-breaks]
 
-Each PILOT.mw3 given is read by both, which must agree (the files are only read). Needs Python 3 and Node; part 4 needs
+Each FILE given (.mw3 or .m3c) is read by both, which must agree (the files are only read). Needs Python 3 and Node; part 4 needs
 Chrome or Chromium and Node 20.10 or later, and is skipped (said so) without them. Its files go to a temporary folder.
 """
 import importlib.util
@@ -72,6 +74,7 @@ ITEMS = [  # bytes, and what they are
     (item(4, 53, 1, -1, 0, b'\1'), {'kind': 'engine', 'rating': 275, 'number': 53, 'count': 1, 'part': 'none', 'xl': True}),
     (item(3, 1, 29, 0, 1, w(3)), {'kind': 'equipment', 'name': 'armor', 'number': 1, 'count': 29, 'part': 'none',
                                   'part_number': 0, 'weapon_group': 2, 'tech': 'any'})]
+CLAN_ARMOR = (ITEMS[5][0][:-4] + w(1), {**ITEMS[5][1], 'tech': 'clan'})  # the game takes it as any tech
 ODD = [
     (item(0, 77, 1, -1, 0), {'kind': 'mech', 'name': 'unknown', 'number': 77, 'count': 1, 'part': 'none'}),
     (item(0, -1, 1, -1, 0), {'kind': 'mech', 'name': 'none', 'number': -1, 'count': 1, 'part': 'none'}),
@@ -90,17 +93,22 @@ def store(items):
     return w(len(items)) + b''.join(b for b, _ in items), [d for _, d in items]
 
 
-def loadout(name, mech, mech_name, items):
+CRCS = {3: 0x2b233f46, 7: 0xc96686b8}  # the original's own, for SAVED's loadouts of these mechs
+CRC_BUILT_IN = 0xcff7bdea  # the same for mech 3 with the "player's own" mark (+0x1c) off
+
+
+def loadout(name, mech, mech_name, items, crc=0xfd97a466, right=None):
     ib, ij = store(items)
     raw = name.encode('cp1252')
-    b = (w(len(raw)) + raw + ib + w(mech, 7, f32(1.695), 8, 0.6, 1.2, 1.5) + b'\1' + w(0xfd97a466) + b'\5\0' + w(8.5, 1) +
+    b = (w(len(raw)) + raw + ib + w(mech, 7, f32(1.695), 8, 0.6, 1.2, 1.5) + b'\1' + w(crc) + b'\5\0' + w(8.5, 1) +
          b'\1' + w(*range(20, 31)) + w(53) + b'\0' + w(2, 17) + b'\1')
     armor = ('torso', 'ltorso', 'rtorso', 'torso_rear', 'ltorso_rear', 'rtorso_rear', 'head', 'larm', 'rarm', 'lleg', 'rleg')
     return b, {'name': name, 'items': ij, 'mech': mech_name, 'mech_number': mech, 'turn_rate': 1.695, 'acceleration': 0.6,
-               'deceleration': 1.2, 'turn_acceleration': 1.5, 'endo_steel': True, 'checksum': 0xfd97a466, 'modified': False,
+               'deceleration': 1.2, 'turn_acceleration': 1.5, 'endo_steel': True, 'checksum': crc, 'modified': False,
                'armor_tons': 8.5, 'armor_tech': 'clan', 'ferro_fibrous': True,
                'armor_points': dict(zip(armor, range(20, 31))), 'engine_rating': 275, 'engine_number': 53, 'engine_xl': False,
-               'heat_sink_tech': 'sphere', 'heat_sinks': 17, 'double_heat_sinks': True, 'unknown': [7, 8, 5]}
+               'heat_sink_tech': 'sphere', 'heat_sinks': 17, 'double_heat_sinks': True, 'unknown': [7, 8, 5],
+               **({} if right is None else {'checksum_right': right})}
 
 
 def slot(mech, mech_name, skin, record, lo=None):
@@ -145,6 +153,25 @@ def pilot(name, campaigns, training, extra=(), tail=b'', notes=()):
     return b + tail, j
 
 
+def saved_file(entries, tail=w(1)):
+    """An archive as the game writes it: each loadout's length in the table is too short."""
+    data = table = b''
+    for name, body in entries:
+        table += w(len(data), 4 if name == 'version' else len(body) - 35) + name.encode('cp1252').ljust(64, b'\0') + b'\7' * 76
+        data += body
+    return data + table + tail + w(len(entries))
+
+
+def saved(name, loadouts, notes=()):
+    return saved_file([('version', w(15))] + [(j['name'], b) for b, j in loadouts]), {
+        'saved_loadouts': name, 'file_version': 15, 'loadouts': [j for _, j in loadouts], 'notes': list(notes)}
+
+
+def exported(lo, notes=(), tail=b''):
+    raw = lo[1]['name'].encode('cp1252')
+    return w(len(raw)) + raw + lo[0] + tail, {'exported_loadout': 'bush_Mine', 'loadouts': [lo[1]], 'notes': list(notes)}
+
+
 def made():
     """name: (file name, bytes, rows or None, the JSON wanted)"""
     bush = slot(3, 'bushwacker', 2, 1, loadout('Primär', 3, 'bushwacker', ITEMS))
@@ -164,6 +191,22 @@ def made():
         'mod, rows': ('Ace.mw3', ROWS) + pilot('Ace', [], none, added(['Chem_Laser', 'BigGun'])),
         'mod, one row': ('Ace.mw3', ROWS.rsplit('BigGun', 1)[0]) + pilot('Ace', [], none, added(['Chem_Laser', 'unknown']), b'', [
             "Weapon number 38 isn't the game's own. The weapon-rows.txt given doesn't name it either."])}
+    mine = [loadout('Primär', 3, 'bushwacker', ITEMS, CRCS[3], True), loadout('Changed', 3, 'bushwacker', ITEMS[:2], 5, False),
+            loadout('Primär', 3, 'bushwacker', ITEMS[:5] + [CLAN_ARMOR], CRCS[3], True),
+            loadout('Toad', 7, 'elemental', [], CRCS[7] ^ 1, False), loadout('Toad', 7, 'elemental', [], CRCS[7], True)]
+    changed = ': its checksum doesn\'t fit what it holds, so the original game leaves it out. It was changed outside the game, or is damaged.'
+    own = loadout('Primär', 3, 'bushwacker', ITEMS, CRC_BUILT_IN, False)
+    out.update({
+        'saved loadouts': ('C:\\MechWarrior 3\\configs\\Bushwacker.mw3', None) + saved('Bushwacker', mine, ['"Changed"' + changed]),
+        'no saved loadouts': ('thor.mw3', None) + saved('thor', []),
+        'saved, mod': ('thor.mw3', None) + saved('thor', [loadout('Toad', 7, 'elemental', added(['unknown'] * 2), 1, False)], [
+            unnamed + "Add the mod's weapon-rows.txt for the names."]),
+        'exported': ('bush_Mine.m3c', None) + exported(mine[0]),
+        'exported, changed': ('bush_Mine.M3C', None) + exported(mine[1], [
+            '"Changed"' + changed, '3 bytes follow the loadout. The game never reads them.'], b'abc'),
+        'exported, the game\'s own': ('bush_Mine.m3c', None) + exported(own, [
+            '"Primär" is one of the game\'s own loadouts, not one saved in the mech lab. From the game\'s code, the original '
+            'writes such a file but refuses to read it back.'])})
     return {k: (n, b, r, j) for k, (n, r, b, j) in out.items()}
 
 
@@ -174,12 +217,19 @@ def archive(name):
 
 def refused(cases):
     full = cases['full'][1]
+    mine = cases['saved loadouts'][1]
+    bush = cases['exported'][1][10:]
     lab = full.index(w(*range(50, 62))) + 48 + 16 + 4  # the saved games' count
     return {
-        'empty': (b'', "This isn't a pilot file: it's too short."),
-        'text': (b'{ "pilot": 1, "x": 2 }', "This isn't a MechWarrior 3 pilot file: those start with 1 and 47"),
+        'empty': (b'', "This isn't a pilot or a loadout file: it's too short."),
+        'text': (b'{ "pilot": 1, "x": 2 }', "This isn't a MechWarrior 3 pilot, a mech's saved loadouts or an exported loadout"),
         'a saved mission': (archive('zSaveHeader'), 'This is a saved mission from the pilots\\games folder'),
-        'saved loadouts': (archive('version'), "This is a mech's saved loadouts from the configs folder"),
+        'another version': (saved_file([('version', w(14)), ('Mine', bush)]), "These saved loadouts aren't version 15"),
+        'a long version': (b'DATA' * 2 + w(0, 8) + b'version'.ljust(140, b'\0') + w(1, 1), "These saved loadouts aren't version 15"),
+        "Pirate's Moon's loadouts": (saved_file([('version', w(16))], w(2)) + w(0), "These are saved loadouts from Pirate's Moon."),
+        'a loadout past the end': (mine.replace(w(4, len(bush) - 35), w(len(mine), len(bush) - 35), 1),
+                                   f"puts loadout 1 of 5 at byte {len(mine)}, past the loadouts"),
+        'a loadout into the next': (mine.replace(w(len(ITEMS)) + ITEMS[0][0], w(len(ITEMS) + 1) + ITEMS[0][0], 1), 'loadout 1 of 5'),
         "Pirate's Moon's": (w(1, 62, 0) + full[12:], "This is a Pirate's Moon pilot."),
         'a count too large': (full[:lab] + w(9999) + full[lab + 4:],
                               f'Byte {lab} says 9999 saved campaign games follow, in the saved campaign games'),
@@ -241,12 +291,19 @@ def check(folder, web, which=('py', 'js')):
     full = cases['full'][1]
     jobs = [(n, b, r) for n, b, r, _ in cases.values()] + [('Ace.mw3', b, None) for b, _ in wrong.values()]
     jobs += [('Ace.mw3', full[:n], None) for n in range(12, len(full))] + [('Ace.mw3', full, 'Chem Laser\n')]
+    cuts = [(k, n) for k in ('saved loadouts', 'exported') for n in range(12, len(cases[k][1]))]
+    jobs = [('Ace.mw3', cases[k][1][:n], None) for k, n in cuts] + jobs
     got = {}
     if 'py' in which:
         got['py'] = python_reads(load_python(folder), jobs)
     if 'js' in which:
         got['js'] = node_reads(web, jobs)
     for who, res in got.items():
+        for (k, n), r in zip(cuts, res):
+            if not re.search('its end is missing|ends too early|more than the file has room', r.get('error', '')):
+                bad.append(f'{who}, {k} cut at byte {n}: {r.get("error", "was read")}')
+                break
+        res = res[len(cuts):]
         for (k, (_, _, _, want)), r in zip(cases.items(), res):
             d = r.get('error') or differ(r['got'], want)
             if d:
@@ -265,11 +322,16 @@ def check(folder, web, which=('py', 'js')):
             if a.get('error') != b.get('error'):
                 bad.append(f'different words: {a.get("error")} / {b.get("error")}')
                 break
-    if 'js' in which and 'got' in got['js'][1]:
-        r = got['js'][1]
+    js = got.get('js', [])[len(cuts):]
+    if js and 'got' in js[1]:
+        r = js[1]
         if r['summary'] != ['Op 1, Mission 2: bushwacker, loadout "Primär". Mechs in the store: madcat x2.',
                             'Op 4, Mission 10: no mech for the player. Mechs in the store: none.']:
             bad.append(f'js summary: {r["summary"]}')
+        r = js[list(cases).index('saved loadouts')]
+        if r.get('summary', [])[:3] != ['"Primär": bushwacker. Weapons: ERPPC (clan).', '"Changed": bushwacker. Weapons: ERPPC (clan).',
+                                        '"Primär": bushwacker. Weapons: ERPPC (clan).']:
+            bad.append(f'js summary: {r}'[:300])
     return bad
 
 
@@ -291,7 +353,7 @@ def check_names():
 # ---- the page ----
 
 DRIVER = r'''
-const [port, url] = process.argv.slice(1);
+const [port, url, shot] = process.argv.slice(1);
 const base = 'http://127.0.0.1:' + port;
 (async () => {
   const target = await (await fetch(base + '/json/new?about:blank', { method: 'PUT' })).json();
@@ -333,6 +395,17 @@ const base = 'http://127.0.0.1:' + port;
     await drop('/files/rows.txt', 'weapon-rows.txt');
     await until(`!/Weapon numbers/.test(document.querySelector('#pilot-read .pr-work').textContent)`, 'the rows');
     out.mod = await state();
+    await drop('/files/loadouts.mw3', 'bushwacker.mw3');
+    await until(`/bushwacker: /.test((document.querySelector('#pilot-read .pr-count') || {}).textContent)`, 'the loadouts');
+    out.loadouts = await state();
+    if (shot) {
+      await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 1500, deviceScaleFactor: 1, mobile: false });
+      await js(`document.getElementById('pilots').scrollIntoView()`);
+      require('fs').writeFileSync(shot, Buffer.from((await send('Page.captureScreenshot')).result.data, 'base64'));
+    }
+    await js(`window.__dl = null; Array.from(document.querySelectorAll('#pilot-read button')).find((b) => b.textContent === 'Download the JSON').click()`);
+    await until('!!window.__dl', 'the second download');
+    out.download2 = await js('window.__dl');
     await drop('/files/saved.mw3', 'Ace0102.mw3');
     await until(`!!document.querySelector('#pilot-read .pr-error')`, 'the refusal');
     out.saved = await state();
@@ -344,20 +417,21 @@ const base = 'http://127.0.0.1:' + port;
 '''
 
 
-def check_page(web, chrome, node, tmp):
+def check_page(web, chrome, node, tmp, shot=None):
     cases, root = made(), Path(tempfile.mkdtemp(dir=tmp))
     for f in web.iterdir():
         if f.is_file():
             shutil.copy(f, root / f.name)
     (root / 'files').mkdir()
     for name, data in (('full.mw3', cases['full'][1]), ('mod.mw3', cases['mod, rows'][1]), ('rows.txt', ROWS.encode()),
+                       ('loadouts.mw3', cases['saved loadouts'][1]),
                        ('saved.mw3', archive('zSaveHeader'))):
         (root / 'files' / name).write_bytes(data)
     server = page_kit.serve(root)
     proc = None
     try:
         proc, port = page_kit.start_chrome(chrome, root / 'profile')
-        r = subprocess.run(node + ['-e', DRIVER, port, f'http://127.0.0.1:{server.server_address[1]}/index.html'],
+        r = subprocess.run(node + ['-e', DRIVER, port, f'http://127.0.0.1:{server.server_address[1]}/index.html'] + ([str(shot)] if shot else []),
                            capture_output=True, text=True, timeout=120)
     finally:
         if proc:
@@ -379,6 +453,12 @@ def check_page(web, chrome, node, tmp):
         bad.append('page: the download isn\'t the JSON shown')
     if got['full']['count'] != ['Ace: 2 saved campaign games.'] or len(got['full']['notes']) != 2:
         bad.append(f'page: {got["full"]["count"]} {got["full"]["notes"]}')
+    want = dict(cases['saved loadouts'][3], saved_loadouts='bushwacker')
+    d = differ(json.loads(got['loadouts']['json'][0]), want) if got['loadouts']['json'] else f'no JSON: {got["loadouts"]["error"]}'
+    if d or got['loadouts']['count'] != ['bushwacker: 5 saved loadouts.'] or len(got['loadouts']['notes']) != 6:
+        bad.append(f'page, loadouts: {d} {got["loadouts"]["count"]} {got["loadouts"]["notes"]}')
+    if got['download2'] != {'name': 'bushwacker.json', 'text': ''.join(got['loadouts']['json'])}:
+        bad.append('page: the loadouts\' download isn\'t the JSON shown')
     if got['saved']['json'] or 'saved mission' not in got['saved']['error'][0]:
         bad.append(f'page: a saved mission gave {got["saved"]}'[:300])
     return bad
@@ -390,19 +470,37 @@ BREAKS = [  # file, what stands there, what it is broken to
     ('read_pilot.py', "if kind in (1, 3):", "if kind == 1:"),
     ('read_pilot.py', "'salvage_to_choose_from', 'added_after_a_win'", "'added_after_a_win', 'salvage_to_choose_from'"),
     ('read_pilot.py', "version == PM_VERSION", "version == 0"),
-    ('read_pilot.py', "if n * least > len(self.data) - self.at:", "if False:"),
+    ('read_pilot.py', "if n * least > self.end - self.at:", "if False:"),
+    ('read_pilot.py', "min([e[0] for e in table if e[0] > start] + [end])", "start + n - 1"),
+    ('read_pilot.py', "start, min([e[0] for e in table if e[0] > start] + [end])", "start, end"),
+    ('read_pilot.py', "enumerate(table[1:])", "enumerate(table)"),
+    ('read_pilot.py', "version != LOADOUTS", "version is None"),
+    ('read_pilot.py', "kind == 3 and number == 1", "False"),
+    ('read_pilot.py', "0x04c11db7", "0xedb88320"),
+    ('read_pilot.py', "if kind != 2 else 0) << 19", "if kind != 2 else 0) << 20"),
+    ('read_pilot.py', "words[1] ^= 1", "words[1] ^= 2"),
+    ('read_pilot.py', "x['mech_number'] != 7", "True"),
     ('read_pilot.py', "v in (-1, 19)", "v == 19"),
     ('web/pilot-read.js', "if (Math.fround(v) === x) return v;", "return v;"),
     ('web/pilot-read.js', "added[v - WEAPONS.length]) return added[v - WEAPONS.length]", "added[v - 38]) return added[v - 38]"),
     ('web/pilot-read.js', "if (kind === 4) out.xl = yes();", ""),
     ('web/pilot-read.js', "if (at < bytes.length) {", "if (false) {"),
-    ('web/pilot-read.js', "if (name === 'zSaveHeader')", "if (false)"),
-    ('web/pilot-read.js', "if (n * least > bytes.length - at)", "if (false)"),
+    ('web/pilot-read.js', "if (names.indexOf('zsaveheader') >= 0)", "if (false)"),
+    ('web/pilot-read.js', "if (n * least > end - at)", "if (false)"),
+    ('web/pilot-read.js', "o.start > e.start && o.start < n", "false"),
+    ('web/pilot-read.js', "table.slice(1).map", "table.slice(0).map"),
+    ('web/pilot-read.js', "if (e.start >= last)", "if (false)"),
+    ('web/pilot-read.js', "kind === 3 && id === 1", "false"),
+    ('web/pilot-read.js', "!!out.ferro_fibrous << 10", "0"),
+    ('web/pilot-read.js', "moves + 24", "moves + 20"),
+    ('web/pilot-read.js', "words[1] ^= 1;", ""),
+    ('web/pilot-read.js', "x.mech_number !== 7", "true"),
+    ('web/pilot-read.js', "if (moonLoadouts(bytes, view))", "if (false)"),
     ('web/pilot-read.js', "'windows-1252'", "'utf-8'"),
     ('web/pilot-read.js', "'ltorso', 'rtorso', 'torso_rear'", "'rtorso', 'ltorso', 'torso_rear'")]
 PAGE_BREAKS = [
     ('web/pilot-read.js', "(/\\.txt$/i.test(f.name) ? takeRows : takePilot)(f)", "takePilot(f)"),
-    ('web/pilot-read.js', "a.download = got.pilot + '.json'", "a.download = got.pilot"),
+    ('web/pilot-read.js', "a.download = title(got) + '.json'", "a.download = title(got)"),
     ('web/index.html', '<script src="pilot-read.js"></script>', '')]
 
 
@@ -425,10 +523,15 @@ def main(argv):
         i = argv.index('--chrome')
         chrome = argv[i + 1]
         del argv[i:i + 2]
+    shot = None
+    if '--shot' in argv:  # a picture of the page with the loadouts read
+        i = argv.index('--shot')
+        shot = argv[i + 1]
+        del argv[i:i + 2]
     breaks = '--no-breaks' not in argv
     pilots = [Path(a) for a in argv if a != '--no-breaks']
     bad = check(HERE, WEB) + check_names()
-    print(f'made-up pilots, refusals and names: {"ok" if not bad else "FAILED"}')
+    print(f'made-up files, refusals and names: {"ok" if not bad else "FAILED"}')
     if pilots:
         jobs = [(p.name, p.read_bytes(), None) for p in pilots]
         for p, a, b in zip(pilots, python_reads(load_python(HERE), jobs), node_reads(WEB, jobs)):
@@ -436,12 +539,12 @@ def main(argv):
             if d:
                 bad.append(f'{p.name}: {d}')
             else:
-                print(f'{p.name}: {a["got"]["bytes_read"]} bytes read, {a["got"]["bytes_left_over"]} left over, both the same')
+                print(f'{p.name}: {len(a["got"].get("loadouts", a["got"].get("saved_campaign_games")))} loadouts or games, notes {a["got"]["notes"]}, both the same')
     with tempfile.TemporaryDirectory() as tmp:
         chrome, node = page_kit.find_chrome(chrome), page_kit.find_node()
         page = bool(chrome and node)
         if page:
-            b = check_page(WEB, chrome, node, tmp)
+            b = check_page(WEB, chrome, node, tmp, shot)
             print(f'the page: {"ok" if not b else "FAILED"}')
             bad += b
         else:
