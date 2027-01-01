@@ -1013,7 +1013,8 @@ Pirate's Moon's aren't read.
 
 **Clan equipment on an Inner Sphere mech, in a dfn** (from the game's code, 0x46c320 and 0x46c6bc; not tried in the game): an
 equipment line takes a third word, `"clan"` or `"sphere"`, as in `("dsink" "rarm" "clan")`, and that tech holds for the
-equipment lines after it. Weapons always take the mech's own tech, which is built into the game and isn't in the dfn.
+equipment lines after it. Weapons take the mech's own tech, which is built into the game and isn't in the dfn, unless the
+weapon patch is in (1.10.0 or later) and the line names one: "A mech with the other side's weapons", above.
 
 ### Shootable missiles, and what's already changed (weapons.zrd, in reader.zbd)
 

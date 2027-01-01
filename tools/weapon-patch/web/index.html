@@ -247,8 +247,10 @@
     <p><strong>Clan equipment on an Inner Sphere mech, or the other way around, in a <code>dfn</code> file.</strong> This is
       from the game's code; it hasn't been tried in the game. In a loadout, an equipment line can take a third word,
       <code>"clan"</code> or <code>"sphere"</code>, after the part: <code>("dsink" "rarm" "clan")</code>. That tech then stays
-      on for the equipment lines after it, until another line changes it. Weapons have no such word: they always get the
-      mech's own tech, and which tech a mech has is built into the game, not set in its <code>dfn</code>.</p>
+      on for the equipment lines after it, until another line changes it. Weapons get the
+      mech's own tech, which is built into the game and not set in its <code>dfn</code>. With the weapon patch, 1.10.0 or
+      later, a weapon's line can name its own, in <code>unzbd</code>'s JSON: <code>"tech", ["clan"]</code> beside its
+      <code>"group"</code>.</p>
   </details>
   <h2 class="display" id="mechs">Mechs, sounds and missions (dfn, sounds.zrd, mechlib, targets, aiv, detail, interp, aiTurrets)</h2>
   <p>Give it a mech's <code>dfn_&lt;mech&gt;.zrd.json</code> from <code>reader.zbd</code> and its models from
