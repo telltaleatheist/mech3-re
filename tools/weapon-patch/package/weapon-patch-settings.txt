@@ -46,3 +46,16 @@
 # many skins your mechs have.
 #
 # MORE_SKINS 26
+#
+# SKIN_SLOTS: a skin that takes critical slots, as endo steel does. In the
+# mech lab, a mech wearing it has that many fewer slots free (1 to 17), off
+# the mech's total, not off a part. Without room for it the skin can't be
+# picked, and the lab says which mech has too little. If you pick a full
+# loadout while the skin is on, ACCEPT stays off until you take items off or
+# pick another skin. Only the lab counts it: saved loadouts, missions
+# started without the lab and the computer's mechs are as before. Put in the
+# skin's name as the mechs' files (dfn_ and the mech's name) have it, then
+# the number of slots. Everyone in a multiplayer game needs the same line.
+# To turn it on, delete the # at the start of the line below.
+#
+# SKIN_SLOTS MSG_SKIN_VARIANTT 8

@@ -229,6 +229,13 @@ Ported in `mech3/lab_screen.{h,cpp}`, checked by `test_lab_screen.py`.
   - The refresh fills it from the mech definition's skin set (+0x1c). It
     chooses slot 0's skin, clamped to 0..count (count itself is one past
     the end). The arrows go on unless a rename is under way.
+  - That one number is the whole lance's: the launch gives it to each
+    mech (0x0049e66e, Instant Action 0x0049e353), which wears its own
+    file's skin of that number. The weapon patch's `SKIN_SLOTS`
+    (tools/weapon-patch/README.md) makes one skin take critical slots, in
+    the seven lab calls of 0x00425d80; nothing outside the lab counts
+    slots (the check 0x004254d0 is tons, unplaced items, jump jets and
+    armor), so a loadout short of slots loads and launches.
 - **The page refresh 0x0044cf70 (0x0044cf50 with the shown slot's
   loadout).**
   - It empties CONFIG_LIST and refills SKIN_LIST.

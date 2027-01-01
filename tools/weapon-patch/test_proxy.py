@@ -6,7 +6,8 @@ the settings file, and the sensors' five contact calls run through the stand-in 
 refusals, the installer, and breaks of the source, rebuilt each. Then FLYOUT_HEALTH_DECIMALS: the weapon reader's
 FLYOUT_HEALTH load run on made-up values, with the line and without. Then FLYOUT_IGNORE_OWN: the shot frame's two
 redirected calls run on made-up definitions and shots. Then MORE_SKINS: the settings line, the names checked in a made-up
-Mech3Msg.dll, and the AI's cap, Instant Action's clamp, the lobby's colour list and its three names run. Then the
+Mech3Msg.dll, and the AI's cap, Instant Action's clamp, the lobby's colour list and its three names run. Then
+SKIN_SLOTS: the settings line and the code it changes (test_skin_slots.py runs the lab with it). Then the
 critical-hit crash fix: CriticalPick's part loop run on
 made-up weapons, against the unpatched exe's. Then the vehicles' lasers, and a designator beam's whole start, frame and
 stop with sounds that play and sounds that can't. Then the target's voice: the player's new target set on every kind of
@@ -104,6 +105,10 @@ class Proxied(t.Machine):
         keep = self.log.split(b'\r\n')
         self.skipped = [x for x in keep if x.startswith(SKIP_PREFIX)]
         self.log = b'\r\n'.join(x for x in keep if not x.startswith(SKIP_PREFIX))
+        # So is SKIN_SLOTS's, written just before it: check_slots checks it and its sites.
+        self.slots_log, cut = None, self.log.rfind(SLOTS_PREFIX)
+        if cut >= 0 and self.log[cut - 2:cut] in (b'', b'\r\n'):
+            self.slots_log, self.log = self.log[cut:].removesuffix(b'\r\n'), self.log[:cut]
         # So is MORE_SKINS's, written just before it: check_skins checks it and its sites.
         self.skins_log, cut = None, self.log.rfind(SKINS_PREFIX)
         if cut >= 0 and self.log[cut - 2:cut] in (b'', b'\r\n'):
@@ -208,7 +213,7 @@ class Proxied(t.Machine):
         """Each changed code byte, outside the crash fixes' ranges and the skins' sites."""
         return [i + TEXT[0] for i, (x, y) in enumerate(zip(self.before, self.after())) if x != y
                 and i + TEXT[0] not in CRIT_REL and i + TEXT[0] not in BEAM_REL and i + TEXT[0] not in PITCH_REL
-                and i + TEXT[0] not in SKIN_REL and i + TEXT[0] not in VOICE_REL]
+                and i + TEXT[0] not in SKIN_REL and i + TEXT[0] not in VOICE_REL and i + TEXT[0] not in SLOT_REL]
 
     def skin_bytes(self):
         return {a: self.cpu.read(a, 1)[0] for a in sorted(SKIN_REL)}
@@ -1518,6 +1523,75 @@ def check_skins(base_bytes, dll):
     return out
 
 
+# ---- SKIN_SLOTS (iforce2_proxy.c, SKIN_SLOTS; README, a skin that takes critical slots) ----
+
+SLOTS_PREFIX = pi.MARKER + b': SKIN_SLOTS: '
+SLOT_CALLS = (0x44d94e, 0x453a98, 0x453c6b, 0x453f6d, 0x455577, 0x455c5f, 0x4571ad)  # each call 0x425d80
+ACCEPT_CALL, SKIN_STEP_SLOT = 0x44d3a1, 0x5c14ec  # call 0x4254d0; the skin list's step 0x48b790
+SLOT_REL = frozenset({*(c + i for c in (*SLOT_CALLS, ACCEPT_CALL) for i in range(1, 5)), *range(SKIN_STEP_SLOT, SKIN_STEP_SLOT + 4)})
+# Each run of the exe's bytes the hooks rely on (SLOT_SITES, and the calls): its start and length.
+SLOT_RUNS = (*((c, 5) for c in (*SLOT_CALLS, ACCEPT_CALL)), (0x425d80, 45), (0x425bd0, 10), (0x425d2f, 6), (0x4254d0, 18),
+             (0x44d382, 31), (0x44d3a1, 12), (0x44d022, 3), (0x44cfe2, 3), (0x44d077, 6), (0x44d085, 2), (0x44b1db, 38),
+             (0x5a2b90, 10), (0x44bb23, 6), (0x5c14ec, 4), (0x48b790, 48), (0x48b7ed, 46), (0x48b832, 23), (0x44cf50, 21),
+             (0x44e680, 21), (0x44e6a0, 21), (0x4846a0, 20), (0x484670, 31), (0x575fb0, 25), (0x4571cf, 31), (0x5c17bc, 4),
+             (0x44e740, 48), (0x44dc8c, 7))
+
+
+def slots_line(text):
+    return SLOTS_PREFIX + text.encode()
+
+
+def slots_to(m):
+    """Where the nine changed places lead: 'exe' as the original, 'stand-in', or what they hold."""
+    to = [(c + 5 + m.r32(c + 1)) & 0xffffffff for c in (*SLOT_CALLS, ACCEPT_CALL)] + [m.r32(SKIN_STEP_SLOT)]
+    if to == [0x425d80] * 7 + [0x4254d0, 0x48b790]:
+        return 'exe'
+    if all(m.dll_base <= x < m.dll_end for x in to) and len(set(to[:7])) == 1 and len(set(to)) == 3:
+        return 'stand-in'
+    return [hex(x) for x in to]
+
+
+def check_slots(base_bytes, dll):
+    out = []
+    line = 'free slots a mech in this skin loses in the mech lab: '
+    key63 = b'K' * 63
+    for what, text, want, to in (
+            ('no settings file', None, 'as in the original: no weapon-patch-settings.txt it can read', 'exe'),
+            ('no line', b'ECM_HIDE 400\n', 'as in the original: no SKIN_SLOTS line', 'exe'),
+            ('behind a #', b'# SKIN_SLOTS MSG_SKIN_VARIANTT 8\n', 'as in the original: no SKIN_SLOTS line', 'exe'),
+            ('the word alone', b'SKIN_SLOTS\n', 'no changes: weapon-patch-settings.txt line 1: wants SKIN_SLOTS, a skin', 'exe'),
+            ('no number', b'SKIN_SLOTS MSG_SKIN_VARIANTT\n', 'line 1: wants SKIN_SLOTS, a skin', 'exe'),
+            ('four words', b'SKIN_SLOTS MSG_SKIN_VARIANTT 8 1\n', 'line 1: wants SKIN_SLOTS, a skin', 'exe'),
+            ('0 slots', b'\nSKIN_SLOTS MSG_SKIN_VARIANTT 0\n', 'line 2: SKIN_SLOTS is not 1 to 17 slots', 'exe'),
+            ('18 slots', b'SKIN_SLOTS MSG_SKIN_VARIANTT 18\n', 'line 1: SKIN_SLOTS is not 1 to 17 slots', 'exe'),
+            ('-8 slots', b'SKIN_SLOTS MSG_SKIN_VARIANTT -8\n', 'line 1: SKIN_SLOTS is not 1 to 17 slots', 'exe'),
+            ('the words the other way', b'SKIN_SLOTS 8 MSG_SKIN_VARIANTT\n', 'line 1: SKIN_SLOTS is not 1 to 17 slots', 'exe'),
+            ('a name of 64', b'SKIN_SLOTS K' + key63 + b' 8\n', "line 1: SKIN_SLOTS's skin name is longer than 63 letters", 'exe'),
+            ('twice', b'SKIN_SLOTS MSG_SKIN_VARIANTT 8\nSKIN_SLOTS MSG_SKIN_VARIANTS 4\n', 'line 2: SKIN_SLOTS is there twice', 'exe'),
+            ('8 slots', b'SKIN_SLOTS MSG_SKIN_VARIANTT 8\n', line + '8: MSG_SKIN_VARIANTT', 'stand-in'),
+            ('17 slots, a name of 63', b' SKIN_SLOTS\t' + key63 + b'  17 # mine\r\n', line + '17: ' + key63.decode(), 'stand-in')):
+        m = Proxied(base_bytes, dll, [PPC], files={SETTINGS: text})
+        if not m.slots_log or not m.slots_log.startswith(SLOTS_PREFIX) or not m.slots_log.endswith(want.encode()) \
+                and not (want.endswith('a skin') and want.encode() in m.slots_log):
+            out.append(f'SKIN_SLOTS, {what}: the line says {m.slots_log!r}, wanted {want!r}')
+        out += t.fails(f'SKIN_SLOTS, {what}: the calls', slots_to(m), to)
+        out += t.fails(f'SKIN_SLOTS, {what}: the weapons', m.log.split(b'\r\n')[0], pi.MARKER + b': weapons in the lab: 38')
+        out += protections(m, f'SKIN_SLOTS, {what}')
+        out += t.fails(f'SKIN_SLOTS, {what}: the vtable\'s page', m.prot.get(SKIN_STEP_SLOT & ~0xfff, RW), RW)
+    # The first and the last byte of each run different: the lab left alone, the rest as usual.
+    for site in sorted({a for start, n in SLOT_RUNS for a in (start, start + n - 1)}):
+        def edit(cpu, site=site):
+            cpu.write(site, bytes([cpu.read(site, 1)[0] ^ 1]))
+        m = Proxied(base_bytes, dll, [PPC], files={SETTINGS: b'SKIN_SLOTS MSG_SKIN_VARIANTT 8\n'}, edit=edit)
+        what = f'SKIN_SLOTS site {site:#x} different'
+        out += t.fails(f'{what}: the line', m.slots_log, slots_line("no changes: the mech lab's code differs from Mech3.exe 1.2's"))
+        if any(m.dll_base <= (c + 5 + m.r32(c + 1)) & 0xffffffff < m.dll_end for c in (*SLOT_CALLS, ACCEPT_CALL)) \
+                or m.dll_base <= m.r32(SKIN_STEP_SLOT) < m.dll_end:
+            out.append(f'{what}: a call changed')
+        out += t.fails(f'{what}: the weapons', m.log.split(b'\r\n')[0], pi.MARKER + b': weapons in the lab: 38')
+    return out
+
+
 # ---- the settings file's lines (iforce2_proxy.c, parse_settings; README, the settings file) ----
 
 SKIP_PREFIX = pi.MARKER + b': weapon-patch-settings.txt'
@@ -1531,16 +1605,18 @@ def settings_state(m):
     """Each setting's log line after its name, and whether its code is the stand-in's."""
     lines = m.log.split(b'\r\n')
     return {'ECM': (lines[2], ecm_hooked(m) == ['stand-in'] * 5), 'FLYOUT_HEALTH': (lines[3], flyout_hooked(m) == 'stand-in'),
-            'FLYOUT_IGNORE_OWN': (lines[4], own_hooked(m) == 'stand-in'), 'MORE_SKINS': (m.skins_log, ai_takes(m, 19) is True)}
+            'FLYOUT_IGNORE_OWN': (lines[4], own_hooked(m) == 'stand-in'), 'MORE_SKINS': (m.skins_log, ai_takes(m, 19) is True),
+            'SKIN_SLOTS': (m.slots_log, slots_to(m) == 'stand-in')}
 
 
 def check_settings(base_bytes, dll):
     out = []
     on = {'ECM': (ecm_line('a mech carrying ECM is hidden from its enemies beyond ECM_HIDE metres: 400'), True),
           'FLYOUT_HEALTH': (FLYOUT_ON_LINE, True), 'FLYOUT_IGNORE_OWN': (own_line("a shooter's shots don't hit its own shootable shots"), True),
-          'MORE_SKINS': (skins_line('skins for the AI, Instant Action and the lobby: 20'), True)}
-    names = made_msg_dll(THEIRS)
-    # A modder's file as reported: the ECM notes, then the four settings, MORE_SKINS last.
+          'MORE_SKINS': (skins_line('skins for the AI, Instant Action and the lobby: 20'), True),
+          'SKIN_SLOTS': (slots_line('free slots a mech in this skin loses in the mech lab: 8: MSG_SKIN_VARIANTT'), True)}
+    names, slots = made_msg_dll(THEIRS), b'SKIN_SLOTS MSG_SKIN_VARIANTT 8\n'  # the line, last in each
+    # A modder's file as reported: the ECM notes, then the five settings, SKIN_SLOTS last.
     shipped = (HERE / 'package' / 'weapon-patch-settings.txt').read_bytes()
     notes = shipped[:shipped.index(b'# ECM_HIDE 400')].replace(b'\n', b'\r\n')
     cases = (
@@ -1564,19 +1640,24 @@ def check_settings(base_bytes, dll):
          {'ECM': (ecm_line('no changes: weapon-patch-settings.txt line 1: ECM_HIDE is not 1 to 50000 metres'), False),
           'FLYOUT_HEALTH': (flyout_line('no changes: weapon-patch-settings.txt line 2: wants FLYOUT_HEALTH_DECIMALS alone'), False),
           'FLYOUT_IGNORE_OWN': (own_line('no changes: weapon-patch-settings.txt line 3: wants FLYOUT_IGNORE_OWN alone'), False),
-          'MORE_SKINS': (skins_line('no changes: weapon-patch-settings.txt line 4: wants MORE_SKINS, a number of skins and maybe a message id'), False)},
+          'MORE_SKINS': (skins_line('no changes: weapon-patch-settings.txt line 4: wants MORE_SKINS, a number of skins and maybe a message id'), False),
+          'SKIN_SLOTS': on['SKIN_SLOTS']},
          [skip_line(5, 'BAP_RANGE')]),
+        ('a bad SKIN_SLOTS beside the rest', b'ECM_HIDE 400\nFLYOUT_HEALTH_DECIMALS\nFLYOUT_IGNORE_OWN\nMORE_SKINS 20\nSKIN_SLOTS 8\n',
+         {**on, 'SKIN_SLOTS': (slots_line("no changes: weapon-patch-settings.txt line 5: wants SKIN_SLOTS, a skin's name as the mechs' files have it "
+                                          'and a number of slots'), False)}, []),
         ('a NUL turns all off', b'ECM_HIDE 400\nBAP_RANGE 10\nFLYOUT_HEALTH_DECIMALS\nFLYOUT_IGNORE_OWN\nMORE_SKINS 20\n\0',
          {k: (v[0].split(b': ')[0] + b': ' + v[0].split(b': ')[1] + b': no changes: weapon-patch-settings.txt line: a character that is not plain text', False)
           for k, v in on.items()}, []),
     )
     for what, text, want, skipped in cases:
+        text = text.replace(b'\n\0', b'\n' + slots + b'\0') if text.endswith(b'\0') else text + b'\n' * (not text.endswith(b'\n')) + slots
         m = Proxied(base_bytes, dll, [PPC], files={SETTINGS: text, 'Mech3Msg.dll': names})
         out += t.fails(f'{what}: the weapons', m.log.split(b'\r\n')[0], pi.MARKER + b': weapons in the lab: 38')
         out += t.fails(f'{what}: the settings', settings_state(m), want)
         out += t.fails(f'{what}: the lines skipped', m.skipped, skipped)
         out += t.fails(f'{what}: the log\'s length', len(m.log.split(b'\r\n')), 6)
-    many = b''.join(f'WORD_{i}\n'.encode() for i in range(11)) + b'ECM_HIDE 400\nFLYOUT_HEALTH_DECIMALS\nFLYOUT_IGNORE_OWN\nMORE_SKINS 20\n'
+    many = b''.join(f'WORD_{i}\n'.encode() for i in range(11)) + b'ECM_HIDE 400\nFLYOUT_HEALTH_DECIMALS\nFLYOUT_IGNORE_OWN\nMORE_SKINS 20\n' + slots
     m = Proxied(base_bytes, dll, [PPC], files={SETTINGS: many, 'Mech3Msg.dll': names})
     out += t.fails('eleven words: the settings', settings_state(m), on)
     out += t.fails('eleven words: the lines skipped', m.skipped, [skip_line(i + 1, f'WORD_{i}') for i in range(8)]
@@ -2171,6 +2252,7 @@ def check_voice(base_bytes, dll):
 def suite(base_bytes, dll):
     out = check_exports(dll)
     out += check_skins(base_bytes, dll)
+    out += check_slots(base_bytes, dll)
     out += check_settings(base_bytes, dll)
     out += check_crit(base_bytes, dll)
     out += check_beam(base_bytes, dll)
@@ -2405,6 +2487,19 @@ BREAKS = COUNT_BREAKS + [
     ('VOICE: another volume', '(sound, NULL, 1.0f, 0, -1.0f)', '(sound, NULL, 0.5f, 0, -1.0f)'),
     ('VOICE: the last number lost', '(sound, NULL, 1.0f, 0, -1.0f)', '(sound, NULL, 1.0f, 0, 0.0f)'),
     ('VOICE: a place', '(sound, NULL, 1.0f, 0, -1.0f)', '(sound, entity, 1.0f, 0, -1.0f)'),
+    ('SLOTS: a second line taken', 'if (st->slots) return "SKIN_SLOTS is there twice";', ''),
+    ('SLOTS: 0 slots taken', '!number(words[2], 0, &v) || !v || v > MAX_SKIN_SLOTS', '!number(words[2], 0, &v) || v > MAX_SKIN_SLOTS'),
+    ('SLOTS: 18 slots taken', '|| !v || v > MAX_SKIN_SLOTS', '|| !v'),
+    ('SLOTS: a long name taken', 'if (str_len(words[1]) > MAX_SKIN_KEY)', 'if (str_len(words[1]) > MAX_SKIN_KEY + 1)'),
+    ('SLOTS: a fourth word taken', 'if (n != 3) return "wants SKIN_SLOTS', 'if (n < 3) return "wants SKIN_SLOTS'),
+    ('SLOTS: on without the line', 'if (!st->slots) {', 'if (0) {'),
+    ('SLOTS: a bad line not said', 'if ((why = refused(st, SET_SLOTS, &line))) {', 'if (0) {'),
+    ('SLOTS: the sites unchecked', 'if (!slot_sites()) {', 'if (0) {'),
+    ('SLOTS: a call\'s target unchecked', '|| SLOT_CALLS[i] + 5 + at32(SLOT_CALLS[i] + 1) != SLOTS_LEFT', ''),
+    ('SLOTS: the call of ACCEPT unchecked', '{0x44d3a1, 12, {0xe8, 0x2a, 0x81, 0xfd, 0xff, ', '{0x44d3a6, 7, {'),
+    ('SLOTS: the last site unchecked', 'i < SLOT_SITE_COUNT; i++', 'i + 1 < SLOT_SITE_COUNT; i++'),
+    ('SLOTS: a call missed', ', 0x4571adu};', '};'),
+    ('SLOTS: the line lost', 'log_line("SKIN_SLOTS: free slots a mech in this skin loses in the mech lab:", st->slots, st->skin_key);', ''),
     ('VOICE: the line lost', 'log_line("target voices: vehicle_, turret_ and object_ sounds in sounds.zrd are played", 0, NULL);', ''),
 ]
 

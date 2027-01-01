@@ -20,7 +20,7 @@ WORDS = ', '.join(SECTIONS)
 ORIGINAL = b'MZ' + bytes(61438)  # the game's is 61,440 bytes; this is a dummy
 OLDER = {Path(a).resolve(): Path(a).read_bytes() for a in sys.argv[3:]}
 failures = [] if OLDER else ['no older stand-in given, so no update was tried']
-if sorted(SECTIONS) != ['ECM_HIDE', 'FLYOUT_HEALTH_DECIMALS', 'FLYOUT_IGNORE_OWN', 'MORE_SKINS']:
+if sorted(SECTIONS) != ['ECM_HIDE', 'FLYOUT_HEALTH_DECIMALS', 'FLYOUT_IGNORE_OWN', 'MORE_SKINS', 'SKIN_SLOTS']:
     failures.append(f'install-files\\settings holds {sorted(SECTIONS)}')
 
 
@@ -93,10 +93,10 @@ case('a restore with nothing installed', run('restore.cmd', game), 1, 'nothing t
 (game / 'weapon-rows.txt').write_bytes(b'# my own rows\r\n')
 (game / 'weapon-patch-settings.txt').write_bytes(b'ECM_HIDE 400\r\n')
 case('an install over edited rows and settings keeps them, adding the settings they lack', run('install.cmd', game), 0,
-     'off until you turn them on: FLYOUT_HEALTH_DECIMALS FLYOUT_IGNORE_OWN MORE_SKINS', game,
+     'off until you turn them on: FLYOUT_HEALTH_DECIMALS FLYOUT_IGNORE_OWN MORE_SKINS SKIN_SLOTS', game,
      after={'weapon-rows.txt': b'# my own rows\r\n', 'IFORCE2.dll': OURS,
             'weapon-patch-settings.txt': merged(b'ECM_HIDE 400\r\n', 'FLYOUT_HEALTH_DECIMALS', 'FLYOUT_IGNORE_OWN',
-                                                'MORE_SKINS')})
+                                                'MORE_SKINS', 'SKIN_SLOTS')})
 run('restore.cmd', game)
 
 
@@ -123,21 +123,26 @@ def kept_settings(what, text, want, older=None, code=0, said='', read_only=False
 OLDEST = next(iter(OLDER.values()), None)
 from_130 = SHIPPED_SETTINGS[:SHIPPED_SETTINGS.index(b'# FLYOUT_IGNORE_OWN:')]  # 1.3.0's file
 from_150 = SHIPPED_SETTINGS[:SHIPPED_SETTINGS.index(b'#\r\n# MORE_SKINS:')]  # 1.4.0's and 1.5.0's file
-kept_settings("an update with 1.3.0's settings", from_130, merged(from_130, 'FLYOUT_IGNORE_OWN', 'MORE_SKINS'), OLDEST,
-              said='off until you turn them on: FLYOUT_IGNORE_OWN MORE_SKINS')
-kept_settings("an update with 1.5.0's settings", from_150, merged(from_150, 'MORE_SKINS'), OLDEST,
-              said='off until you turn them on: MORE_SKINS')
+from_160 = SHIPPED_SETTINGS[:SHIPPED_SETTINGS.index(b'#\r\n# SKIN_SLOTS:')]  # 1.6.0's to 1.8.0's file
+kept_settings("an update with 1.3.0's settings", from_130, merged(from_130, 'FLYOUT_IGNORE_OWN', 'MORE_SKINS', 'SKIN_SLOTS'), OLDEST,
+              said='off until you turn them on: FLYOUT_IGNORE_OWN MORE_SKINS SKIN_SLOTS')
+kept_settings("an update with 1.5.0's settings", from_150, merged(from_150, 'MORE_SKINS', 'SKIN_SLOTS'), OLDEST,
+              said='off until you turn them on: MORE_SKINS SKIN_SLOTS')
+kept_settings("an update with 1.8.0's settings", from_160, merged(from_160, 'SKIN_SLOTS'), OLDEST,
+              said='off until you turn them on: SKIN_SLOTS')
 kept_settings('an update with every setting, written by hand',
-              b'# ecm_hide 300\r\nFlyout_Health_Decimals\r\n#FLYOUT_IGNORE_OWN\r\nmore_skins 26',
-              b'# ecm_hide 300\r\nFlyout_Health_Decimals\r\n#FLYOUT_IGNORE_OWN\r\nmore_skins 26', OLDEST,
+              b'# ecm_hide 300\r\nFlyout_Health_Decimals\r\n#FLYOUT_IGNORE_OWN\r\nmore_skins 26\r\nskin_slots x 8',
+              b'# ecm_hide 300\r\nFlyout_Health_Decimals\r\n#FLYOUT_IGNORE_OWN\r\nmore_skins 26\r\nskin_slots x 8', OLDEST,
               said='It has every setting.')
 kept_settings('an update with the last line not ended', b'ECM_HIDE 400', merged(b'ECM_HIDE 400', 'FLYOUT_HEALTH_DECIMALS',
-              'FLYOUT_IGNORE_OWN', 'MORE_SKINS'), OLDEST, said='FLYOUT_HEALTH_DECIMALS FLYOUT_IGNORE_OWN MORE_SKINS')
-kept_settings('an empty settings file', b'', merged(b'', *SECTIONS), OLDEST, said='ECM_HIDE FLYOUT_HEALTH_DECIMALS FLYOUT_IGNORE_OWN MORE_SKINS')
-kept_settings('this version already in, settings lacking one', from_150, merged(from_150, 'MORE_SKINS'),
+              'FLYOUT_IGNORE_OWN', 'MORE_SKINS', 'SKIN_SLOTS'), OLDEST,
+              said='FLYOUT_HEALTH_DECIMALS FLYOUT_IGNORE_OWN MORE_SKINS SKIN_SLOTS')
+kept_settings('an empty settings file', b'', merged(b'', *SECTIONS), OLDEST,
+              said='ECM_HIDE FLYOUT_HEALTH_DECIMALS FLYOUT_IGNORE_OWN MORE_SKINS SKIN_SLOTS')
+kept_settings('this version already in, settings lacking one', from_160, merged(from_160, 'SKIN_SLOTS'),
               said='already this version of the weapon patch, so it was left as it is')
-kept_settings('a read-only settings file lacking one', from_150, from_150, OLDEST, code=1,
-              said='Not added: MORE_SKINS', read_only=True)
+kept_settings('a read-only settings file lacking one', from_160, from_160, OLDEST, code=1,
+              said='Not added: SKIN_SLOTS', read_only=True)
 
 game = fresh()
 (game / 'IFORCE2.dll').write_bytes(OURS)  # a paste, as the first tester's

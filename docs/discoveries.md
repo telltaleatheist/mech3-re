@@ -1944,6 +1944,11 @@ SUNFIRE, DESERT, WASP, SLATE, JUNGLE, ARCTIC and SPECTRE.
   loads, all its model's materials are set to the soil named "mech",
   whatever their textures, so a hit anywhere on a mech uses the "mech"
   soil's impact effects.
+- **Only the mech lab counts critical slots.** The check a loadout gets when
+  it's accepted, saved, loaded or launched looks at tons, items not placed,
+  jump jets and armor, never at slots, so one with too few would load and
+  fight (read in the code, 0x4254d0; mechlab.md). The lance also wears one
+  skin number, each mech the skin of that number in its own file.
 - **The Firefly has two WASP camos and no SLATE.** Its fifth skin is
   labelled `MSG_SKIN_VARIANTD` instead of `VARIANTE`, so both the fourth and
   fifth skins are named WASP; the second one uses the `_e` (Slate) textures.

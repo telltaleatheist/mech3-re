@@ -26,6 +26,7 @@ Made with AI assistance, by Claude.
 | A turret's `PITCH` | read | ignored |
 | A decimal `FLYOUT_HEALTH` (`FLYOUT_HEALTH_DECIMALS`) | read | read as a whole number, as the original |
 | More than 8 skins for the AI, Instant Action and the lobby (`MORE_SKINS`) | read | 8, as the original |
+| A skin that takes critical slots in the mech lab (`SKIN_SLOTS`) | read | never, as the original |
 | A voice that names the vehicle, turret or object you target (`vehicle_bulldog` in `sounds.zrd`) | played | never, as the original |
 | The crash on a critical hit after an arm with hand weapons is lost | fixed | as in the original |
 | The crash when a vehicle armed with a laser (a mod's `vehicle.zrd`) fires | fixed | as in the original |
@@ -52,8 +53,8 @@ start: restore it (below) or take it out of quarantine.
 
 **If the game says `IFORCE2o.dll` was not found,** the stand-in is in the game folder without the original beside it. Put the original `IFORCE2.dll` back, 61,440 bytes, then run `install.cmd`.
 
-To change your rows, edit `weapon-rows.txt` in the game folder with any text editor. Each time the game starts, the stand-in writes ten lines to `weapon-patch.log` beside it: how many weapons it added or why it added none, such as
-`weapon-rows.txt line 3: family is not 0..14`, then whether it reads the turrets' `PITCH`, then whether `ECM_HIDE` is on, then whether `FLYOUT_HEALTH_DECIMALS` is, then whether `FLYOUT_IGNORE_OWN` is, then whether `MORE_SKINS` is, then whether the critical-hit crash fix is in, then whether the one for vehicles' lasers is, then whether the one for TAG-type weapons is, then whether the target voices are.
+To change your rows, edit `weapon-rows.txt` in the game folder with any text editor. Each time the game starts, the stand-in writes eleven lines to `weapon-patch.log` beside it: how many weapons it added or why it added none, such as
+`weapon-rows.txt line 3: family is not 0..14`, then whether it reads the turrets' `PITCH`, then whether `ECM_HIDE` is on, then whether `FLYOUT_HEALTH_DECIMALS` is, then whether `FLYOUT_IGNORE_OWN` is, then whether `MORE_SKINS` is, then whether `SKIN_SLOTS` is, then whether the critical-hit crash fix is in, then whether the one for vehicles' lasers is, then whether the one for TAG-type weapons is, then whether the target voices are.
 
 **A line in `weapon-patch-settings.txt` it doesn't know** (a setting from a newer version, or a misspelled one; the
 names are in capitals) is skipped, and the log says so before the `ECM_HIDE` line, with its line number:
@@ -223,6 +224,49 @@ launch), a team's colour is its team number and so a bit of a 32-bit mask, and t
 (0x497824) only runs outside team play, where every colour is free, so it always takes 1. It works on the exes it
 adds rows to, with or without weapon rows; on any other, or if any byte it relies on differs, its log says so and
 skins work as in the original. The patched copy doesn't read it.
+
+### A skin that takes critical slots (SKIN_SLOTS)
+
+A skin can cost something. With the stand-in installed (from v1.9.0), one line in `weapon-patch-settings.txt` makes a
+mech wearing the skin you name have fewer critical slots free in the mech lab, as endo steel and ferro-fibrous do:
+
+    SKIN_SLOTS MSG_SKIN_VARIANTT 8
+
+The first word is the skin's name exactly as the mechs' files (`dfn_<mech>.zrd`) have it, capitals too; the number is how
+many slots it takes, 1 to 17 (what the emptiest mech with an XL engine, endo steel and ferro-fibrous has left). One
+skin, one line. The slots come off the mech's total, not off any part (as in the original, every part shows as
+full once the total is used up). A mech whose file doesn't list that skin loses nothing. If `Mech3Msg.dll` has a text for the name, two names with the same text
+count as the same skin, because the game keeps only the text.
+
+What the player sees in the lab:
+
+- **Picking the skin:** the "Criticals Available" count drops by 8, and nothing that no longer fits can be put on.
+- **Picking it with too little room:** the arrow does nothing, and the message line says why: `Annihilator: not enough
+  criticals free for <skin> (need 8, have 3)`. The arrows go round, so the skins past it are reached with the other
+  arrow.
+- **The whole lance wears one skin,** the one picked in the lab whichever mech is shown, as in the original. So the skin
+  is refused when any mech of the lance that would wear it has no room; the message names the mech.
+- **Changing to another skin** always works, and gives the slots back.
+- **Picking a full loadout or another mech while the skin is on:** it isn't refused. The count goes below zero
+  ("-5 Criticals Available"), nothing more can be put on, and ACCEPT stays off, with the same message, until items come off
+  or another skin is picked. ACCEPT is the lab's only way out. The same happens on entering the lab with a lance that is
+  already over.
+
+Where it doesn't count, because the original never looks at slots there: a saved loadout loads as before; a mission,
+Instant Action or a multiplayer game started without going through the lab isn't checked; the computer's mechs aren't
+touched. In a multiplayer game the skin is the color picked in the lobby: the lab counts it, but a color picked after the
+lab isn't checked, and when the host has locked the loadouts the lab shows the lower count and keeps nobody in. Everyone
+in the game should have the same line: nothing checks. The Elemental is left out, as the lab's own check leaves it out.
+
+Without the line (the file as installed has it behind a `#`), or without the file, the lab is as in the original.
+
+How: the lab asks 0x425d80 for a loadout's free slots in seven places (0x44d94e the XL engine, 0x453a98 and 0x453c6b
+whether an item may go on, 0x453f6d the count shown, 0x455577 and 0x455c5f the parts' rows and bars, 0x4571ad endo
+steel); each goes to the stand-in, which asks the game's own and takes the line's slots off when the mech's skin of lance
+slot 0's number (+0x10) has the line's name. The skin list's step (its vtable's 0x5c14ec, 0x48b790) and ACCEPT's check
+(the call at 0x44d3a1) go through it too. It works on the exes it adds rows to, with or without weapon rows; on any
+other, or if any byte it relies on differs, its log says so and the lab is as in the original. The patched copy doesn't
+read it.
 
 ### A voice that names the target (always on)
 
@@ -1042,6 +1086,17 @@ As of 2026-11-05:
   mech's gets, and the unpatched exe plays nothing. A mech, another mech's target, no HUD, no target, the sound system
   closed and no such sounds do as in the unpatched exe. Any one of 55 bytes sampled from those it relies on that differs
   leaves the code as in the original, with the other fixes still in. 30 deliberate breaks were all caught. Not yet run on a real game.
+- **SKIN_SLOTS (2026-12-31), in the emulator with the built DLL:** the exe's own mech lab is built whole from
+  `dlgMechLabII.zrd`, its pictures, sounds, tonnage and campaign store made up, its slots really counted. With a skin that
+  costs nothing, the same random presses give the same screens with the stand-in and without. With every mech wearing
+  the skin, they give the screens of an exe whose own count is 8 lower, below zero too, but for ACCEPT and the message line;
+  so does every answer to "may this go on" for the weapon, ammunition, equipment and armor lists on each part at three
+  counts. 33 played-out cases hold what A skin that takes critical slots says: room and no room, from either side and
+  round the ends, a lancemate without room, a mech without the skin, a full loadout after it, items taken off, a locked
+  lab, the Elemental. Every bad settings line, and the first or last byte of each piece of code it relies on that
+  differs, leaves the lab as in the original, with the rest still in. 39 deliberate breaks were all caught. What
+  missions, saved loadouts and multiplayer do with a loadout short of slots was read in the exe's code, not run. Not yet
+  run on a real game.
 - **The settings file's lines (2026-12-20, 1.6.1), in the emulator with the built DLL:** a modder's real file
   (the ECM notes, then `ECM_HIDE 400`, `FLYOUT_HEALTH_DECIMALS`, `FLYOUT_IGNORE_OWN` and `MORE_SKINS 20`) turned
   every setting off with 1.5.0's released DLL (its log: line 13 is not a setting it knows), and keeps all four on
@@ -1094,6 +1149,7 @@ As of 2026-11-05:
     pip install unicorn
     python tools/weapon-patch/test_weapon_patch.py
     python tools/weapon-patch/test_proxy.py
+    python tools/weapon-patch/test_skin_slots.py
     python tools/weapon-patch/test_new_weapon.py
     python tools/weapon-patch/test_weapon_check.py
     python tools/weapon-patch/test_gamez_check.py
@@ -1115,6 +1171,9 @@ As of 2026-11-05:
     python tools/weapon-patch/test_vehicle_bind.py [--worlds c1,t1]
     python tools/weapon-patch/test_mech_check.py
     python tools/weapon-patch/test_stock_diff.py
+
+`test_skin_slots.py` runs the mech lab with `SKIN_SLOTS` on; it also needs the rebuild's probe library in `build/` and the exe's
+disassembly, as `tests/differential/test_lab_screen.py` does.
 
 `test_weapon_check.py` needs Node and no game files: it runs `check_weapons.py` and the page's `web/weapon-check.js` on the same
 made-up files, wants the same output from both, and switches off each of their checks in turn to show the cases catch it. It

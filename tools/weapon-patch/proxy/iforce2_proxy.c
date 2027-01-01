@@ -1,13 +1,16 @@
 // A stand-in for IFORCE2.dll that adds rows to the mech lab's weapon table in memory, reads a turret's
 // LIMITS / PITCH in aiTurrets.zrd, hides an ECM mech from its enemies' sensors beyond ECM_HIDE metres, reads a
 // decimal FLYOUT_HEALTH as a decimal, keeps a shooter's shots off its own shootable ones, and gives the AI, Instant
-// Action and the lobby more than 8 skins (all four in weapon-patch-settings.txt), and fixes the crash on a critical
-// hit after an arm with hand weapons is lost, the one when a vehicle fires a laser and the one when a designator beam's
-// sound can't play, and plays a sound that names a targeted vehicle, turret or object, leaving Mech3.exe untouched on disk. Its exports forward to the renamed original (iforce2_proxy.def). See ../README.md.
+// Action and the lobby more than 8 skins, and has a skin take critical slots in the mech lab (all five in
+// weapon-patch-settings.txt), and fixes the crash on a critical hit after an arm with hand weapons is lost, the one
+// when a vehicle fires a laser and the one when a designator beam's sound can't play, and plays a sound that names a
+// targeted vehicle, turret or object, leaving Mech3.exe untouched on disk. Its exports forward to the renamed original
+// (iforce2_proxy.def). See ../README.md.
 //
 // It runs before the game's entry point. Whatever goes wrong, it changes nothing, writes why to
 // weapon-patch.log beside it (a line each for the weapons, the turrets, ECM, FLYOUT_HEALTH, FLYOUT_IGNORE_OWN,
-// MORE_SKINS, critical hits, vehicles' lasers, designator beams and target voices), and lets the game run as it is: it never fails the load.
+// MORE_SKINS, SKIN_SLOTS, critical hits, vehicles' lasers, designator beams and target voices), and lets the game run
+// as it is: it never fails the load.
 #include <windows.h>
 
 #define IMAGE 0x400000u
@@ -144,6 +147,13 @@ static BYTE* read_file(const char* path, DWORD limit, DWORD* size) {
 
 static BYTE at8(DWORD va) { return *(const BYTE*)(ULONG_PTR)va; }
 static DWORD at32(DWORD va) { return *(const DWORD UNALIGNED*)(ULONG_PTR)va; }
+
+static int bytes_are(DWORD at, const BYTE* bytes, DWORD n) {
+  DWORD i;
+  for (i = 0; i < n; i++)
+    if (at8(at + i) != bytes[i]) return 0;
+  return 1;
+}
 
 // Mech3.exe 1.2's code at every site, or nothing is touched. Reads stay inside the exe's image.
 static int known_exe(void) {
@@ -600,13 +610,16 @@ static void* __thiscall contact_make(BYTE* record, BYTE* seen, void* offset, DWO
 
 // weapon-patch-settings.txt, read once for all: readable 0 when there is none it can read. bad, at line, turns every
 // setting off (the file is not plain text); why[k], at why_line[k], turns off only setting k.
-enum { SET_ECM, SET_DECIMALS, SET_OWN, SET_SKINS, SET_COUNT };
+enum { SET_ECM, SET_DECIMALS, SET_OWN, SET_SKINS, SET_SLOTS, SET_COUNT };
+#define MAX_SKIN_SLOTS 17u  // what any mech has with nothing in it: 78 - 21 fixed - 12 XL - 14 endo steel - 14 ferro
+#define MAX_SKIN_KEY 63u
 #define MAX_SKIPPED_LOGGED 8u
 typedef struct {
   int readable;
   const char* bad;
   const char* why[SET_COUNT];
-  DWORD line, why_line[SET_COUNT], skipped, metres, decimals, own, skins, skin9;
+  DWORD line, why_line[SET_COUNT], skipped, metres, decimals, own, skins, skin9, slots;
+  char skin_key[MAX_SKIN_KEY + 1];
 } Settings;
 
 // A line whose first word is no setting: skipped, and logged (the first few).
@@ -630,6 +643,13 @@ static const char* setting_line(Settings* st, DWORD k, char** words, DWORD n) {
     if (n == 3 && (!number(words[2], 0, &id) || !id || id + (v - MIN_SKINS) > 0xffffu))
       return "MORE_SKINS's message id of skin 9's name is not 1 to 65535";
     st->skins = v, st->skin9 = id;
+  } else if (k == SET_SLOTS) {
+    if (n != 3) return "wants SKIN_SLOTS, a skin's name as the mechs' files have it and a number of slots";
+    if (st->slots) return "SKIN_SLOTS is there twice";
+    if (str_len(words[1]) > MAX_SKIN_KEY) return "SKIN_SLOTS's skin name is longer than 63 letters";
+    if (!number(words[2], 0, &v) || !v || v > MAX_SKIN_SLOTS) return "SKIN_SLOTS is not 1 to 17 slots";
+    put_str(st->skin_key, words[1])[0] = 0;
+    st->slots = v;
   } else if (k == SET_DECIMALS) {
     if (n != 1) return "wants FLYOUT_HEALTH_DECIMALS alone";
     if (st->decimals) return "FLYOUT_HEALTH_DECIMALS is there twice";
@@ -647,10 +667,12 @@ static const char* setting_line(Settings* st, DWORD k, char** words, DWORD n) {
   return NULL;
 }
 
-// The settings: ECM_HIDE <metres>, FLYOUT_HEALTH_DECIMALS, FLYOUT_IGNORE_OWN and MORE_SKINS <count> [<id>] from the
-// text, split in place; a setting is 0 when its line is absent. Returns NULL, or why the whole file is refused.
+// The settings: ECM_HIDE <metres>, FLYOUT_HEALTH_DECIMALS, FLYOUT_IGNORE_OWN, MORE_SKINS <count> [<id>] and
+// SKIN_SLOTS <name> <slots> from the text, split in place; a setting is 0 when its line is absent. Returns NULL, or why
+// the whole file is refused.
 static const char* parse_settings(char* text, DWORD size, Settings* st) {
-  static const char* const names[SET_COUNT] = {"ECM_HIDE", "FLYOUT_HEALTH_DECIMALS", "FLYOUT_IGNORE_OWN", "MORE_SKINS"};
+  static const char* const names[SET_COUNT] = {"ECM_HIDE", "FLYOUT_HEALTH_DECIMALS", "FLYOUT_IGNORE_OWN", "MORE_SKINS",
+                                               "SKIN_SLOTS"};
   char* p = text;
   char* end = text + size;
   DWORD i, k;
@@ -693,7 +715,7 @@ static void read_settings(Settings* st) {
   BYTE* text;
   DWORD size = 0, k;
   st->readable = 0, st->bad = NULL, st->line = st->skipped = 0;
-  st->metres = st->decimals = st->own = st->skins = 0, st->skin9 = SKIN9_DEFAULT;
+  st->metres = st->decimals = st->own = st->skins = st->slots = 0, st->skin9 = SKIN9_DEFAULT;
   for (k = 0; k < SET_COUNT; k++) st->why[k] = NULL, st->why_line[k] = 0;
   if (!beside("weapon-patch-settings.txt", path, sizeof path) || !(text = read_file(path, MAX_SETTINGS_FILE, &size)))
     return;
@@ -1073,6 +1095,247 @@ static void apply_skins(const Settings* st) {
   log_line("MORE_SKINS: skins for the AI, Instant Action and the lobby:", st->skins, NULL);
 }
 
+// ---- SKIN_SLOTS in weapon-patch-settings.txt: a skin that takes critical slots in the mech lab ----
+
+// The lab counts a loadout's free slots in 0x425d80, asked by the seven calls below, always for the mech shown. The
+// whole lance wears one skin number, lance slot 0's +0x10, each mech from its own file's list (docs/mechlab.md). So: the
+// seven calls get the slots less the line's for a mech whose skin of that number has the line's name; the skin list's
+// step refuses a skin a mech of the lance has no room for, as 0x457160 does endo steel; and ACCEPT, whose one check is
+// 0x44d3a1's call for each mech of the lance, stays off while a mech is over (a full loadout picked after the skin).
+#define SLOTS_LEFT 0x425d80u    // thiscall on a loadout: the slots left
+#define RECOUNT 0x425bd0u       // thiscall on a loadout: its counts at +0x8c..+0xb0
+#define CONFIG_OK 0x4254d0u     // thiscall on a loadout (checksum too), ret 4: al
+#define ACCEPT_CALL 0x44d3a1u   // its call in the page refresh
+#define SKIN_STEP 0x48b790u     // thiscall on a cycle button (1 or -1), ret 4
+#define SKIN_STEP_SLOT 0x5c14ecu  // the skin list's own vtable, +0xa4
+#define LAB_REFRESH 0x44cf50u   // thiscall on the lab's screen: the page refresh
+#define MECH_DEF 0x4846a0u      // fastcall (mech): its definition, or null
+#define MECH_NAME 0x484670u     // fastcall (mech): its name's text
+#define TEXT_OF 0x575fb0u       // fastcall (name): its text in Mech3Msg.dll, or the name itself
+#define LAB_SLOTS 0x605a2cu     // how many lance slots
+#define LAB_SCREEN 0x605a58u
+#define LAB_PILOT 0x605a7cu
+#define LAB_LOCKED 0x605a84u    // a multiplayer host's lock: no loadout can be changed
+#define MESSAGE_AREA 0x1afb0u   // in the screen
+#define ELEMENTAL 7             // never checked by CONFIG_OK
+
+static const DWORD SLOT_CALLS[] = {0x44d94eu, 0x453a98u, 0x453c6bu, 0x453f6du, 0x455577u, 0x455c5fu, 0x4571adu};
+#define SLOT_CALL_COUNT (sizeof SLOT_CALLS / sizeof SLOT_CALLS[0])
+
+// Code the hooks rely on, as Mech3.exe 1.2 has it.
+static const struct { DWORD at, n; BYTE bytes[48]; } SLOT_SITES[] = {
+    // the slots left
+    {0x425d80, 45, {0x56, 0x57, 0x8b, 0xf9, 0x6a, 0xff, 0xe8, 0x95, 0x00, 0x00, 0x00, 0x8b, 0xcf, 0x8b, 0xf0, 0xe8,
+      0xac, 0x00, 0x00, 0x00, 0x8b, 0xcf, 0x2b, 0xf0, 0xe8, 0xe3, 0x00, 0x00, 0x00, 0x8b, 0xcf, 0x2b, 0xf0, 0xe8, 0xba,
+      0x00, 0x00, 0x00, 0x2b, 0xf0, 0x5f, 0x8b, 0xc6, 0x5e, 0xc3}},
+    // the recount, and its store of the total
+    {0x425bd0, 10, {0x53, 0x56, 0x8b, 0xf1, 0x57, 0xb9, 0x02, 0x00, 0x00, 0x00}},
+    {0x425d2f, 6, {0x89, 0x8e, 0x8c, 0x00, 0x00, 0x00}},
+    // the loadout's check, and the Elemental's pass
+    {0x4254d0, 18, {0x57, 0x8b, 0xf9, 0xb1, 0x01, 0x83, 0x7f, 0x14, 0x07, 0x75, 0x06, 0x8a, 0xc1, 0x5f, 0xc2, 0x04,
+      0x00, 0x8a}},
+    // the refresh's round of the lance, and ACCEPT's check
+    {0x44d382, 31, {0x3b, 0x3d, 0x2c, 0x5a, 0x60, 0x00, 0x7d, 0x23, 0xa1, 0x7c, 0x5a, 0x60, 0x00, 0x57, 0x8b, 0x48,
+      0x6c, 0x8b, 0x11, 0xff, 0x52, 0x34, 0x8b, 0x48, 0x08, 0x85, 0xc9, 0x74, 0x09, 0x6a, 0x00}},
+    {0x44d3a1, 12, {0xe8, 0x2a, 0x81, 0xfd, 0xff, 0x8a, 0xd8, 0x47, 0x84, 0xdb, 0x75, 0xd5}},
+    // the skin: lance slot 0's +0x10
+    {0x44d022, 3, {0x8b, 0x40, 0x10}},
+    // the definition's skins, their list, a skin's text
+    {0x44cfe2, 3, {0x8b, 0x7b, 0x1c}},
+    {0x44d077, 6, {0x8b, 0x43, 0x04, 0x8b, 0x04, 0xb8}},
+    {0x44d085, 2, {0x8b, 0x08}},
+    // the skin chosen, set on slot 0
+    {0x44b1db, 38, {0x8b, 0x0d, 0x58, 0x5a, 0x60, 0x00, 0x6a, 0x00, 0xe8, 0xb8, 0x34, 0x00, 0x00, 0x85, 0xc0, 0x74,
+      0x15, 0x8b, 0x0d, 0x58, 0x5a, 0x60, 0x00, 0x56, 0x6a, 0x00, 0xe8, 0xa6, 0x34, 0x00, 0x00, 0x8b, 0xc8, 0xe8, 0x8f,
+      0x79, 0x15, 0x00}},
+    {0x5a2b90, 10, {0x8b, 0x44, 0x24, 0x04, 0x89, 0x41, 0x10, 0xc2, 0x04, 0x00}},
+    // the skin list's vtable, its step
+    {0x44bb23, 6, {0xc7, 0x07, 0x48, 0x14, 0x5c, 0x00}},
+    {0x5c14ec, 4, {0x90, 0xb7, 0x48, 0x00}},
+    // the step: the number, the count, round the ends or not
+    {0x48b790, 48, {0x8b, 0x44, 0x24, 0x04, 0x8b, 0x91, 0x6c, 0x01, 0x00, 0x00, 0x03, 0xd0, 0x56, 0x89, 0x91, 0x6c,
+      0x01, 0x00, 0x00, 0x8b, 0xf2, 0x79, 0x2d, 0x8a, 0x81, 0x70, 0x01, 0x00, 0x00, 0x84, 0xc0, 0x74, 0x1f, 0x8b, 0x91,
+      0x5c, 0x01, 0x00, 0x00, 0x85, 0xd2, 0x75, 0x06, 0x33, 0xc0, 0x8b, 0xc6, 0xeb}},
+    {0x48b7ed, 46, {0x3b, 0xf0, 0x7c, 0x47, 0x8a, 0x81, 0x70, 0x01, 0x00, 0x00, 0x8b, 0x91, 0x5c, 0x01, 0x00, 0x00,
+      0x84, 0xc0, 0x74, 0x1d, 0x85, 0xd2, 0x75, 0x08, 0x33, 0xc0, 0x2b, 0xf0, 0x8b, 0xc6, 0xeb, 0x25, 0x8b, 0x81, 0x60,
+      0x01, 0x00, 0x00, 0x2b, 0xc2, 0xc1, 0xf8, 0x02, 0x2b, 0xf0, 0x8b}},
+    {0x48b832, 23, {0x89, 0x81, 0x6c, 0x01, 0x00, 0x00, 0x8b, 0x81, 0x6c, 0x01, 0x00, 0x00, 0x8b, 0x11, 0x50, 0xff,
+      0x92, 0xa0, 0x00, 0x00, 0x00, 0x5e, 0xc2}},
+    // the page refresh
+    {0x44cf50, 21, {0x56, 0x8b, 0xf1, 0xe8, 0x28, 0x17, 0x00, 0x00, 0x8b, 0x40, 0x08, 0x8b, 0xce, 0x50, 0xe8, 0x0d,
+      0x00, 0x00, 0x00, 0x5e, 0xc3}},
+    // the shown lance slot
+    {0x44e680, 21, {0x8b, 0x0d, 0x7c, 0x5a, 0x60, 0x00, 0xa1, 0x28, 0x5a, 0x60, 0x00, 0x50, 0x8b, 0x49, 0x6c, 0x8b,
+      0x11, 0xff, 0x52, 0x34, 0xc3}},
+    // lance slot i
+    {0x44e6a0, 21, {0xa1, 0x7c, 0x5a, 0x60, 0x00, 0x8b, 0x48, 0x6c, 0x8b, 0x44, 0x24, 0x04, 0x50, 0x8b, 0x11, 0xff,
+      0x52, 0x34, 0xc2, 0x04, 0x00}},
+    // a mech's definition and its name
+    {0x4846a0, 20, {0x33, 0xc0, 0x85, 0xc9, 0x7c, 0x2b, 0x83, 0xf9, 0x13, 0x7d, 0x26, 0x8d, 0x04, 0x49, 0x56, 0x8d,
+      0x34, 0x80, 0x8b, 0x04}},
+    {0x484670, 31, {0x85, 0xc9, 0x7c, 0x17, 0x83, 0xf9, 0x13, 0x7d, 0x12, 0x8d, 0x04, 0x49, 0x8d, 0x04, 0x80, 0x8b,
+      0x0c, 0x85, 0x98, 0x60, 0x5e, 0x00, 0xe9, 0xb5, 0x19, 0x0f, 0x00, 0xb8, 0xc4, 0x6e, 0x5e}},
+    // a name's text
+    {0x575fb0, 25, {0x56, 0x8b, 0xf1, 0xe8, 0xd8, 0xff, 0xff, 0xff, 0x85, 0xc0, 0x74, 0x09, 0x8b, 0xc8, 0xe8, 0x7d,
+      0x00, 0x00, 0x00, 0x5e, 0xc3, 0x8b, 0xc6, 0x5e, 0xc3}},
+    // the message line, and how endo steel's refusal says it
+    {0x4571cf, 31, {0x8b, 0x0d, 0x58, 0x5a, 0x60, 0x00, 0x57, 0x81, 0xc1, 0xb0, 0xaf, 0x01, 0x00, 0x50, 0x68, 0xd1,
+      0x0d, 0x00, 0x00, 0x51, 0x8b, 0x11, 0xff, 0x92, 0x98, 0x00, 0x00, 0x00, 0x83, 0xc4, 0x10}},
+    {0x5c17bc, 4, {0x40, 0xe7, 0x44, 0x00}},
+    {0x44e740, 48, {0x8b, 0x4c, 0x24, 0x08, 0x8d, 0x44, 0x24, 0x0c, 0x56, 0x8b, 0x74, 0x24, 0x08, 0x50, 0x51, 0x56,
+      0xe8, 0xfb, 0x2a, 0x15, 0x00, 0x8b, 0x8e, 0xb0, 0x04, 0x00, 0x00, 0x83, 0xc4, 0x0c, 0x85, 0xc9, 0x74, 0x0c, 0x8b,
+      0x96, 0xb4, 0x04, 0x00, 0x00, 0x52, 0xe8, 0x62, 0xfc, 0x11, 0x00, 0x5e, 0xc3}},
+    // the lock
+    {0x44dc8c, 7, {0xa0, 0x84, 0x5a, 0x60, 0x00, 0x84, 0xc0}},
+};
+#define SLOT_SITE_COUNT (sizeof SLOT_SITES / sizeof SLOT_SITES[0])
+
+typedef int(__thiscall* IntFn)(BYTE* self);
+typedef BYTE*(__thiscall* LanceFn)(BYTE* game, int slot);
+typedef DWORD(__thiscall* ConfigOkFn)(BYTE* config, DWORD checksum);
+typedef void(__thiscall* StepFn)(BYTE* list, int by);
+typedef BYTE*(__fastcall* MechFn)(int mech);
+typedef const char*(__fastcall* TextFn)(const char* name);
+typedef void(__cdecl* SayFn)(BYTE* area, const char* format, const char* text);
+
+static char g_skin_key[MAX_SKIN_KEY + 1];
+static char g_skin_text[256];  // the key's text, asked once: the game's buffers for it go round
+static int g_skin_slots;
+
+static BYTE* ptr_at(const BYTE* p, DWORD offset) { return *(BYTE* const*)(p + offset); }
+static int int_at(const BYTE* p, DWORD offset) { return *(const int*)(p + offset); }
+
+static char* put_some(char* p, const char* s, DWORD most) {
+  while (*s && most--) *p++ = *s++;
+  *p = 0;
+  return p;
+}
+
+// Lance slot i, as 0x44e6a0 gets it.
+static BYTE* lance(int i) {
+  BYTE* pilot = (BYTE*)(ULONG_PTR)at32(LAB_PILOT);
+  BYTE* game = pilot ? ptr_at(pilot, 0x6c) : NULL;
+  return game ? ((LanceFn)(*(DWORD**)game)[0x34 / 4])(game, i) : NULL;
+}
+
+// Whether a mech's skin of this number is the line's. The reader keeps a skin's text, not its name in the file.
+static int wears(int mech, int skin) {
+  BYTE *def, *set, *first, *s;
+  if (mech == ELEMENTAL || !(def = ((MechFn)MECH_DEF)(mech)) || !(set = ptr_at(def, 0x1c)) || !(first = ptr_at(set, 4)))
+    return 0;
+  if (skin < 0 || skin >= (ptr_at(set, 8) - first) / 4 || !(s = ptr_at(first, 4 * skin)) || !ptr_at(s, 0)) return 0;
+  if (!g_skin_text[0]) put_some(g_skin_text, ((TextFn)TEXT_OF)(g_skin_key), sizeof g_skin_text - 1);
+  return same((const char*)ptr_at(s, 0), g_skin_text);
+}
+
+static int lance_skin(void) {
+  BYTE* first = lance(0);
+  return first ? int_at(first, 0x10) : -1;
+}
+
+// In the seven calls' place.
+static int __fastcall lab_slots_left(BYTE* config) {
+  int left = ((IntFn)SLOTS_LEFT)(config);
+  return wears(int_at(config, 0x14), lance_skin()) ? left - g_skin_slots : left;
+}
+
+// Whether a loadout has no room for the skin, said in the lab's message line as the game says it of endo steel. Its
+// counts are made first: only the shown mech's are sure to be.
+static int no_room(BYTE* config) {
+  char text[256];
+  char* p;
+  const char* name;
+  BYTE* screen = (BYTE*)(ULONG_PTR)at32(LAB_SCREEN);
+  int left;
+  ((IntFn)RECOUNT)(config);
+  left = ((IntFn)SLOTS_LEFT)(config);
+  if (left >= g_skin_slots) return 0;
+  if (!screen) return 1;
+  name = (const char*)((MechFn)MECH_NAME)(int_at(config, 0x14));
+  p = put_some(text, name ? name : "", 64);
+  p = put_str(p, ": not enough criticals free for ");
+  p = put_some(p, g_skin_text, 64);
+  p = put_num(put_str(p, " (need "), (DWORD)g_skin_slots);
+  p = put_num(put_str(p, ", have "), left > 0 ? (DWORD)left : 0);
+  *put_str(p, ")") = 0;
+  screen += MESSAGE_AREA;
+  ((SayFn)(*(DWORD**)screen)[0x7c / 4])(screen, "%s", text);
+  return 1;
+}
+
+// In ACCEPT's check: the game's, then the skin's. Not in a locked lab, where nothing could be taken off.
+static DWORD __thiscall lab_accept(BYTE* config, DWORD checksum) {
+  if (!(BYTE)((ConfigOkFn)CONFIG_OK)(config, checksum)) return 0;
+  return at8(LAB_LOCKED) || !wears(int_at(config, 0x14), lance_skin()) || !no_room(config);
+}
+
+// The skin list's step. A list with none chosen is being filled by the page refresh: the game's alone. Where the step
+// ends is worked out as 0x48b790 does it, round the ends when +0x170 says so. A change of cost redraws the page, as
+// endo steel's does, for ACCEPT and the slots.
+static void __thiscall skin_step(BYTE* list, int by) {
+  int old = int_at(list, 0x16c), skin = old + by, i, config_mech, changed = 0;
+  int count = ptr_at(list, 0x15c) ? (int)(ptr_at(list, 0x160) - ptr_at(list, 0x15c)) / 4 : 0;
+  BYTE* screen = (BYTE*)(ULONG_PTR)at32(LAB_SCREEN);
+  if (old >= 0 && count > 0 && screen) {
+    if (skin < 0) skin = list[0x170] ? skin + count : 0;
+    else if (skin >= count) skin = list[0x170] ? skin - count : count - 1;
+    for (i = 0; i < (int)at32(LAB_SLOTS); i++) {
+      BYTE* slot = lance(i);
+      BYTE* config = slot ? ptr_at(slot, 8) : NULL;
+      if (!config) continue;
+      config_mech = int_at(config, 0x14);
+      if (wears(config_mech, old) == wears(config_mech, skin)) continue;
+      if (!at8(LAB_LOCKED) && wears(config_mech, skin) && no_room(config)) return;
+      changed = 1;
+    }
+  }
+  ((StepFn)SKIN_STEP)(list, by);
+  if (changed) ((IntFn)LAB_REFRESH)(screen);
+}
+
+static int slot_sites(void) {
+  DWORD i;
+  for (i = 0; i < SLOT_CALL_COUNT; i++)
+    if (at8(SLOT_CALLS[i]) != 0xe8 || SLOT_CALLS[i] + 5 + at32(SLOT_CALLS[i] + 1) != SLOTS_LEFT) return 0;
+  for (i = 0; i < SLOT_SITE_COUNT; i++)
+    if (!bytes_are(SLOT_SITES[i].at, SLOT_SITES[i].bytes, SLOT_SITES[i].n)) return 0;
+  return 1;
+}
+
+static void apply_slots(const Settings* st) {
+  const char* why;
+  DWORD line, i, at[SLOT_CALL_COUNT + 2], value[SLOT_CALL_COUNT + 2];
+  BYTE sizes[SLOT_CALL_COUNT + 2];
+  if (!st->readable) {
+    log_line("SKIN_SLOTS: as in the original: no weapon-patch-settings.txt it can read", 0, NULL);
+    return;
+  }
+  if ((why = refused(st, SET_SLOTS, &line))) {
+    log_line("SKIN_SLOTS: no changes: weapon-patch-settings.txt line", line, why);
+    return;
+  }
+  if (!st->slots) {
+    log_line("SKIN_SLOTS: as in the original: no SKIN_SLOTS line", 0, NULL);
+    return;
+  }
+  if (!slot_sites()) {
+    log_line("SKIN_SLOTS: no changes: the mech lab's code differs from Mech3.exe 1.2's", 0, NULL);
+    return;
+  }
+  put_some(g_skin_key, st->skin_key, MAX_SKIN_KEY);
+  g_skin_slots = (int)st->slots;
+  for (i = 0; i < SLOT_CALL_COUNT; i++)
+    at[i] = SLOT_CALLS[i] + 1, value[i] = (DWORD)(ULONG_PTR)lab_slots_left - (SLOT_CALLS[i] + 5), sizes[i] = 4;
+  at[i] = ACCEPT_CALL + 1, value[i] = (DWORD)(ULONG_PTR)lab_accept - (ACCEPT_CALL + 5), sizes[i++] = 4;
+  at[i] = SKIN_STEP_SLOT, value[i] = (DWORD)(ULONG_PTR)skin_step, sizes[i++] = 4;
+  if (!write_sites(at, value, sizes, i)) {
+    log_line("SKIN_SLOTS: no changes: can't change the exe's page protection", 0, NULL);
+    return;
+  }
+  FlushInstructionCache(GetCurrentProcess(), NULL, 0);
+  log_line("SKIN_SLOTS: free slots a mech in this skin loses in the mech lab:", st->slots, st->skin_key);
+}
+
 // ---- the critical-hit crash: Weapons::CriticalPick (0x4b0de0), always on ----
 
 // Arm::destroy (0x466c50) frees the hand while the hand's weapons keep it at +0x24, and the part loop reads that
@@ -1178,13 +1441,6 @@ static const struct { DWORD at, n; BYTE bytes[20]; } BEAM_SITES[] = {
     {0x5c9028, 4, {0x00, 0x00, 0x00, 0x3f}},              // 0.5
 };
 #define BEAM_SITE_COUNT (sizeof BEAM_SITES / sizeof BEAM_SITES[0])
-
-static int bytes_are(DWORD at, const BYTE* bytes, DWORD n) {
-  DWORD i;
-  for (i = 0; i < n; i++)
-    if (at8(at + i) != bytes[i]) return 0;
-  return 1;
-}
 
 static int beam_sites(void) {
   DWORD i;
@@ -1392,6 +1648,7 @@ static void apply(void) {
     apply_flyout(&st);
     apply_own(&st);
     apply_skins(&st);
+    apply_slots(&st);
   } else {
     log_line("no changes: not an exe it knows (each patch site differs from Mech3.exe 1.2's)", 0, NULL);
   }
