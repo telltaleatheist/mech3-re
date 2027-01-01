@@ -928,6 +928,18 @@ nor `DESC`.
 the emulator). From reading the code, a weapon then shows as "(null)", but its ammo item passes the null
 on to the lab's list. Neither has been run.
 
+### Looking inside a pilot file (pilots\<name>.mw3)
+
+    python tools/weapon-patch/read_pilot.py pilots/Name.mw3 [--rows weapon-rows.txt] [--out Name.json]
+
+It gives the pilot as JSON: the training, multiplayer, Instant Action and mech lab records, then each saved campaign
+game with the player's mech and loadout, the store, the salvage and the lancemates. Names stand beside the game's
+numbers; `--rows` names the weapons a mod adds (numbered from 37 on, in the file's order). The page does the same (Look
+inside a pilot file), and shows each saved game's mechs in a line. It only reads.
+
+The layout is in `docs/pilot.md`, sections 2 and 3. A saved game's other file, `pilots\games\<name><op><mission>.mw3`,
+holds only the state of the world's animations and isn't read. A Pirate's Moon pilot (version 62) isn't read either.
+
 ### Shootable missiles, and what's already changed (weapons.zrd, in reader.zbd)
 
 The game can already shoot down a shot in flight: a weapon with `FLYOUT_HEALTH [n]` in `weapons.zrd` gets shots other
@@ -1171,6 +1183,7 @@ As of 2026-11-05:
     python tools/weapon-patch/test_vehicle_bind.py [--worlds c1,t1]
     python tools/weapon-patch/test_mech_check.py
     python tools/weapon-patch/test_stock_diff.py
+    python tools/weapon-patch/test_pilot_read.py [PILOT.mw3 ...]
 
 `test_skin_slots.py` runs the mech lab with `SKIN_SLOTS` on; it also needs the rebuild's probe library in `build/` and the exe's
 disassembly, as `tests/differential/test_lab_screen.py` does.
@@ -1181,6 +1194,8 @@ also holds the field table to the modding reference and to the readers in `src/`
 `test_gamez_check.py` does the same for `check_gamez.py` and `web/gamez-check.js` on made-up worlds with their animations and
 weapons, checks the page's zip reading and sorting against Python's, and holds the whole-number keys to the game's JSON readers
 (gamez_json.cpp, cls_mechlib_json.cpp) and the weapon keys read as animations and models to zwep_init.cpp.
+`test_pilot_read.py` runs `read_pilot.py` and `web/pilot-read.js` on pilots it writes itself, and the page in a headless Chrome;
+no game files needed.
 `test_mech_check.py` does the same for `check_mech.py` and `web/mech-check.js` on made-up mechs and turrets, holds their field table to the
 modding reference's dfn registry and the mech readers (mech_reader.cpp, player_view.cpp, mech_data.cpp) and their names to
 mech_names.cpp, its sound words to the sound readers (zsnd_init.cpp, zsnd_grp.cpp, sound_extra.cpp) and its part names

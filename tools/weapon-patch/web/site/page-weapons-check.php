@@ -3,7 +3,7 @@
  * Template Name: Weapons Check
  *
  * The MechWarrior 3 weapons.json, world (gamez) and mech checks, and the turret table: the tools are assets/js/weapon-check.js,
- * assets/js/gamez-check.js, assets/js/gamez-zbd.js (with mech3ax-gamez.wasm and mech3ax-LICENSE.txt beside gamez-edit.js), assets/js/gamez-edit.js, assets/js/mech-check.js, assets/js/reader-zbd.js, assets/js/stock-diff.js (with stock-worlds.json beside it), assets/js/turret-edit.js, assets/js/missile-edit.js, assets/js/mechlib-edit.js and assets/js/vehicle-edit.js with assets/css/weapon-check.css, enqueued for this template only (functions.php). It reads the files in the browser; nothing is uploaded or kept.
+ * assets/js/gamez-check.js, assets/js/gamez-zbd.js (with mech3ax-gamez.wasm and mech3ax-LICENSE.txt beside gamez-edit.js), assets/js/gamez-edit.js, assets/js/mech-check.js, assets/js/reader-zbd.js, assets/js/stock-diff.js (with stock-worlds.json beside it), assets/js/turret-edit.js, assets/js/missile-edit.js, assets/js/mechlib-edit.js, assets/js/vehicle-edit.js and assets/js/pilot-read.js with assets/css/weapon-check.css, enqueued for this template only (functions.php). It reads the files in the browser; nothing is uploaded or kept.
  * Source: mech3-re, tools/weapon-patch/web/. The weapon patch's download button at the top needs the theme's
  * re_latest_release with RE_WEAPON_PATCH_TAGS; without it the button goes to the GitHub releases.
  */
@@ -253,6 +253,23 @@ get_header();
       hit differently on each machine. Everything runs in your browser; the file is read and written with
       <a href="https://github.com/TerranMechworks/mech3ax">mech3ax</a>'s own code (European Union Public Licence 1.2).
       The details, with the game's addresses, are in <code>docs/mechlib.md</code>.</p>
+  </details>
+  <h2 class="display" id="pilots">Look inside a pilot file (pilots\&lt;name&gt;.mw3)</h2>
+  <p>Drop in a pilot from the game's <code>pilots</code> folder and read it as JSON: training, multiplayer and Instant
+    Action, then every saved campaign game with the player's mech and its loadout, the mechs, weapons and parts in the
+    store, the salvage and the lancemates. Names stand beside the game's numbers. If the mod adds weapons, add its
+    <code>weapon-rows.txt</code> and they get their names too. This tool only reads: it doesn't change a pilot or write one.</p>
+  <div id="pilot-read"><p>This tool needs JavaScript.</p></div>
+  <details class="ge-how">
+    <summary>What's in the file, and what isn't</summary>
+    <p>A saved game is two files. The one with the pilot's name holds everything above. The ones in
+      <code>pilots\games</code>, one for each saved mission, hold only the state of that world's animations (what was
+      destroyed, which doors were open), in another format; this tool tells you when you give it one of those.</p>
+    <p><strong>No mech for the player</strong> is what the game itself calls <code>notmech</code>: that saved game has no mech
+      to start with. A campaign that hasn't got past its first mission isn't in the file at all: the game makes a new one
+      each time. The numbers in <code>unknown</code> are ones whose use isn't known, or is only inside the game. A
+      <code>firepoint_number</code> is the weapon's place in the list of firepoints in the mech's <code>dfn</code> file;
+      on a weapon that lies in a store it means nothing.</p>
   </details>
   <h2 class="display" id="mechs">Mechs, sounds and missions (dfn, sounds.zrd, mechlib, targets, aiv, detail, interp, aiTurrets)</h2>
   <p>Give it a mech's dfn_&lt;mech&gt;.zrd.json from reader.zbd and its models from

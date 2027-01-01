@@ -105,3 +105,6 @@
 .wcheck .te-name[data-was]::after { content: ' ' attr(data-was); margin-left: 6px; color: var(--muted); font-style: italic; font-size: 12px; }
 .wcheck .me-list { columns: 3 14ch; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
 .wcheck .me-all { display: block; margin: 8px 0; color: var(--muted); font-size: 14px; cursor: pointer; }
+/* A pilot file's JSON (pilot-read.js). */
+.wcheck .pr-json { max-height: 75vh; overflow: auto; margin-top: 12px; padding: 12px 14px; }
+.wcheck .pr-error { border-color: var(--wc-bad); }

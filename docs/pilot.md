@@ -125,6 +125,9 @@ A slot is 16 bytes (+ its configuration); a store is a count and the items
 (kind, count, id, part, group, + the tech for weapons and equipment, + the XL
 byte for engines), 0 for the full stores.
 
+`tools/weapon-patch/read_pilot.py` and the weapons page (`web/pilot-read.js`) show such a file as JSON
+(test_pilot_read.py).
+
 **Opening** (0x00478ce0, false if already open): CreateFileA OPEN_EXISTING,
 the header read; when that fails or the first two words differ, the file is
 opened again OPEN_ALWAYS (made when missing, *not* truncated) and the header
