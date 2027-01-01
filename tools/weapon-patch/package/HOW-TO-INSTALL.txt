@@ -16,6 +16,8 @@ from radar beyond a range), FLYOUT_HEALTH_DECIMALS (a decimal FLYOUT_HEALTH such
 can shoot missiles down) and FLYOUT_IGNORE_OWN (a salvo's missiles don't run into each other), are in
 weapon-patch-settings.txt there, all off until you turn them on: the file says how. MORE_SKINS lets the
 computer's mechs, Instant Action and the multiplayer lobby use more than 8 skins, up to 26.
+From 1.9.0 SKIN_SLOTS makes a skin you name take critical slots in the mech lab, as endo steel does, off until you
+turn it on. README.md says how, under "A skin that takes critical slots".
 The patch also fixes the original game's crash on a critical hit after a mech has lost an arm with weapons in its
 hand, its crash when a vehicle that a mod gave a laser fires, and its crash when a TAG-type weapon fires and its
 sound can't play. Those fixes are always on, need no setting, and change nothing else.

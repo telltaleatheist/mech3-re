@@ -18,8 +18,8 @@ sys.path.insert(0, str(TOOLS))
 import proxy_install as pi  # noqa: E402
 
 # The DLL every real run has used. A different hash means a new DLL, whose testing starts again.
-DLL_SHA256 = 'f7acd0ba447f1ba0eeb84648bda165b7063352c76052a7235bb8101638309325'
-DLL_SIZE = 24576
+DLL_SHA256 = '44397588327179fbb3166389b43d0ef9a51022a67be7dad9ee1b8edad42e0c2d'
+DLL_SIZE = 29696
 
 
 def crlf(data):
@@ -47,8 +47,8 @@ def settings_sections(text):
             raise SystemExit(f'weapon-patch-settings.txt: {word} is there twice')
         sections[word] = lines[i:j + 1]
         i = j + 1
-    known = re.search(r'names\[SET_COUNT\] = \{([A-Z_", ]+)\}', (TOOLS / 'proxy' / 'iforce2_proxy.c').read_text())
-    known = known and [w.strip(' "') for w in known.group(1).split(',')]
+    known = re.search(r'names\[SET_COUNT\] = \{([A-Z_",\s]+)\}', (TOOLS / 'proxy' / 'iforce2_proxy.c').read_text())
+    known = known and [w.strip(' "\n') for w in known.group(1).split(',')]
     if not known or sorted(sections) != sorted(known):
         raise SystemExit(f'weapon-patch-settings.txt has sections for {sorted(sections)}, the stand-in knows {known}')
     for a in sections:
